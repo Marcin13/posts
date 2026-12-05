@@ -1,17 +1,17 @@
 ---
 author: "Marcin M"
-title: "Oracle Open Port 80 and 443"
-date: 2025-07-07T18:32:02+01:00
-description: "How to open ports 80 and 443 on an Oracle Cloud instance"
+title: "How to Open Ports 80 and 443 on an Oracle Cloud Instance"
+date: 2025-07-08T12:33:47+01:00
+description: "Sample article showcasing basic skills. "
 aliases: []
+draft: true
 categories: ['Networking', 'Linux', 'Oracle Cloud']
 tags: ['Oracle', 'Cloud', 'Networking', 'Linux', 'Security']
-draft: false
 ShowToc: true
-TocOpen: true
+TocOpen: false
 searchHidden: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Oracle-Open-Port-80-and-443.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/How-to-Open-Ports-80-and-443-on-an-Oracle-Cloud-Instance.md"
 ---
 
 ## Oracle Open Port 80 and 443
@@ -51,7 +51,7 @@ To open ports 80 and 443 on an Oracle Cloud instance, you need to modify the sec
   telnet <your-instance-public-ip> 443
 ```
 
-The Oracle instance after the editing a VCN security list should be able to respond to requests on ports 80 and 443. If you see a message like "Connected to <your-instance-public-ip>", it means the ports are open and accessible, `but more then sure you need edit iptables rules to allow traffic on ports 80 and 443.`
+The Oracle instance after the editing a VCN security list should be able to respond to requests on ports 80 and 443. If you see a message like `Connected to your-instance-public-ip> `, it means the ports are open and accessible, `but more then sure you need edit iptables rules to allow traffic on ports 80 and 443.`
 
 ## Step 3: Login to the Oracle Cloud instance
 

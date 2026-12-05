@@ -60,3 +60,5 @@ hugo && hugo deploy
 
 <!--more-->
 Yes, This is simple.
+
+Port-open-on-Oracle-cloud
