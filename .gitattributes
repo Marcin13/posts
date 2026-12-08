@@ -1,0 +1,2 @@
+# Kanoniczne konce linii: posty trzymamy w LF, zeby sync nie generowal szumu CRLF.
+*.md text eol=lf
