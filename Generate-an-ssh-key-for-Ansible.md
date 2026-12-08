@@ -17,7 +17,7 @@ cover:
   alt: "Generate an SSH key for Ansible"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Generate_an_SSH_Key_for_Ansible.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Generate-an-ssh-key-for-Ansible.md"
 ---
 
 Ansible has no agent. It manages servers by simply **connecting to them over SSH** and running tasks. So before you install Ansible or write a single playbook, you need **key-based SSH access** from your control node to every machine you want to manage. This is step one of the series — next come [installing Ansible](/posts/ansible-setup/) and [your first playbook](/posts/ansible/).

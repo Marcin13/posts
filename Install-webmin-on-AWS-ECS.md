@@ -17,7 +17,7 @@ cover:
   alt: "Install Webmin on a Linux server"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Install_webmin_on_AWS_ECS.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Install-webmin-on-AWS-ECS.md"
 ---
 
 **Webmin** is a web-based control panel for administering a Linux server: manage users, services, the firewall, cron jobs, packages, DNS and more from your browser, without editing config files by hand. It's genuinely handy on a headless EC2 box. This guide installs it on **Amazon Linux / RHEL / CentOS** and — unlike a lot of older tutorials — keeps it **secure** instead of switching TLS off.

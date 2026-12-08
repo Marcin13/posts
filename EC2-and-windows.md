@@ -17,7 +17,7 @@ cover:
   alt: "Allow downloads on an EC2 Windows instance"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/EC2-and-Windows.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/EC2-and-windows.md"
 ---
 
 You RDP into a fresh **EC2 Windows Server** instance, open Internet Explorer to grab some software, and every page is blocked with security warnings. That's **IE Enhanced Security Configuration (IE ESC)** — a hardening feature that's **on by default on Windows Server** and deliberately makes browsing painful. Here's how to turn it off when you genuinely need to, and a safer habit that avoids the problem entirely.

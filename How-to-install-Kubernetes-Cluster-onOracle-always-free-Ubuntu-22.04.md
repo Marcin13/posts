@@ -17,7 +17,7 @@ cover:
   alt: "Kubernetes cluster on Oracle Cloud Always Free tier"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/How-to-Install-Kubernetes-Cluster-OnOracle-Always-Free-Ubuntu-22.04.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/How-to-install-Kubernetes-Cluster-onOracle-always-free-Ubuntu-22.04.md"
 ---
 
 Oracle Cloud's **Always Free** tier is the best-kept secret in self-hosted Kubernetes. It gives you up to **4 Ampere (ARM) OCPUs and 24 GB of RAM**, free *forever* — enough to run a genuine multi-node `kubeadm` cluster that would cost real money anywhere else. If you've already seen my [cluster on Proxmox](/posts/build-an-awesome-kubernetes-cluster-using-proxmox-ve/), this is the cloud equivalent, and the core setup is the same.

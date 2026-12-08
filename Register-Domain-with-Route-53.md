@@ -17,7 +17,7 @@ cover:
   alt: "Registering a domain with Amazon Route 53"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/register-domain-with-route-53.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Register-Domain-with-Route-53.md"
 ---
 
 Registering your domain **inside** AWS with Route 53 has one big advantage: AWS automatically creates a **hosted zone** for it and wires the domain's name servers to that zone. There's no copy-pasting NS records between a third-party registrar and AWS — DNS is ready the moment registration completes. That's the foundation for everything else, like [latency-based routing across regions](/posts/using-route-53-routing-policies/).

@@ -17,7 +17,7 @@ cover:
   alt: "Install Ansible with Python 3 and pipx"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Ansible_setup.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Ansible-setup.md"
 ---
 
 Ansible only needs to be installed in **one place**: the **control node** — your laptop or a jump box. The managed servers need nothing but SSH and Python, which they already have. (If you haven't set up SSH access yet, start with [generating an SSH key for Ansible](/posts/generate-an-ssh-key-for-ansible/).)

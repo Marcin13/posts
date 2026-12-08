@@ -17,7 +17,7 @@ cover:
   alt: "Open port 80 on Oracle Cloud"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Cant_Access_Oracle_Cloud_Always_Free_Compute_Http_Port_80.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Cant-access-Oracle-Cloud-Always-Free-Compute-http-port-80.md"
 ---
 
 You spin up a web server on an **Oracle Cloud Always Free** instance, open port 80 in the cloud console — and the site still won't load from the internet. `curl localhost` on the box returns the page, so the server is fine. The problem is almost always the **second firewall**.

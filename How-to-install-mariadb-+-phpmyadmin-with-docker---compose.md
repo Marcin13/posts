@@ -17,7 +17,7 @@ cover:
   alt: "MariaDB and phpMyAdmin running with Docker Compose"
   relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/How-to-install-mariadb-%2B-phpmyadmin-with-docker---compose.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/How-to-install-mariadb-+-phpmyadmin-with-docker---compose.md"
 ---
 
 When a web app — a [Django](https://www.djangoproject.com/) project, say — needs a database, I like reaching for **MariaDB** paired with **phpMyAdmin** for a friendly web UI to inspect and manage it. Docker Compose makes the whole stack a single file you can bring up, tear down and version-control.
