@@ -1,117 +1,114 @@
 ---
-author: "Marcin"
-title: "How To Install Webmin on Amazon Linux/CentOS/RHEL"
-date: 2022-05-29T10:34:52+01:00 
-description: "Webmin is a web-based interface for system administration for Unix"
+author: "Marcin M"
+title: "Install Webmin on Amazon Linux, RHEL or CentOS"
+date: 2022-05-29T10:34:52+01:00
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Install Webmin — the web-based admin panel — on an Amazon Linux / RHEL / CentOS EC2 instance, reach it safely over HTTPS, and lock down port 10000 instead of disabling TLS like the old guides tell you to."
+summary: "Install Webmin on an Amazon Linux / RHEL / CentOS server, keep HTTPS on (don't disable it), set a login password, and restrict port 10000 to your own IP or reach it over an SSH tunnel."
 aliases: ["Webmin"]
-draft: false 
-categories: ["aws", "EC2", "Webmin"]
-tags: ["aws", "Webmin", "EC2"]
-ShowToc: true 
-TocOpen: false 
+draft: false
+categories: ["AWS", "Linux"]
+tags: ["aws", "ec2", "webmin", "linux", "rhel"]
+ShowToc: true
+TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Install-webmin-on-AWS-ECS/cover.png"
+  alt: "Install Webmin on a Linux server"
+  relative: false
 editPost:
-    URL: "https://github.com/Marcin13/posts/blob/master/Install_webmin_on_AWS_ECS.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Install_webmin_on_AWS_ECS.md"
 ---
-# Webmin
 
-**Webmin** is a web-based management interface for system administration of *nix systems. It allows remote management of
-your system without having to manually modify the configuration files. It lets you install packages like LAMP stack,
-mail servers, WordPress etc. and setup & configure – firewalls, DNS, FTP servers, users, file sharing etc. all through a
-remote web interface. It is a must - have tool for systems and web administrators.
+**Webmin** is a web-based control panel for administering a Linux server: manage users, services, the firewall, cron jobs, packages, DNS and more from your browser, without editing config files by hand. It's genuinely handy on a headless EC2 box. This guide installs it on **Amazon Linux / RHEL / CentOS** and — unlike a lot of older tutorials — keeps it **secure** instead of switching TLS off.
 
-## Download Webmin
+> **One thing up front:** some guides tell you to set `ssl=0` to "fix" the HTTPS warning. **Don't.** That sends your admin password over the network in plain text. Webmin's self-signed certificate is fine; the right fix is to *trust the warning* and, more importantly, to **not expose port 10000 to the whole internet**. We'll do that at the end.
 
-Create Webmin Yum Repository Create the `/etc/yum.repos.d/webmin.repo` 
-```shell 
-sudo nano /etc/yum.repos.d/webmin.repo
+## Step 1 — Add the Webmin repository
+
+Webmin provides an official repo. The modern one-liner sets it up with a signed key automatically:
+
+```bash
+curl -o setup-repos.sh https://raw.githubusercontent.com/webmin/webmin/master/setup-repos.sh
+sudo sh setup-repos.sh
 ```
-Add the following text into the file once repository is created
-```
+
+Prefer to do it by hand? Create `/etc/yum.repos.d/webmin.repo`:
+
+```ini
 [Webmin]
 name=Webmin Distribution Neutral
-#baseurl=http://download.webmin.com/download/yum
-mirrorlist=http://download.webmin.com/download/yum/mirrorlist
+baseurl=https://download.webmin.com/download/newkey/yum
 enabled=1
+gpgcheck=1
+gpgkey=https://download.webmin.com/jcameron-key.asc
 ```
 
-You should also fetch and install GPG key with which the packages are signed, with the commands:
-```shell
-wget http://www.webmin.com/jcameron-key.asc
-```
-```shell
-sudo rpm -import jcameron-key.asc
-```
+(Note the **`newkey`** path — Webmin rotated its signing key; the old key path fails GPG checks on current systems.)
 
-Update instance:
-```shell
-sudo yum update -y & yum upgrade -y
+## Step 2 — Update and install
+
+Amazon Linux 2023 and current RHEL use **`dnf`** (older Amazon Linux 2 uses `yum` — the commands are otherwise identical):
+
+```bash
+sudo dnf update -y
+sudo dnf install -y webmin
 ```
 
-Output:
+> The old guide wrote `yum update -y & yum upgrade -y` with a single `&` — that backgrounds the update and runs the upgrade against a stale list. Use separate commands (or `&&`), never a lone `&`.
 
-![Screenshot](http://marcinmitruk.link/img/webmin/Screenshot2.png)
+Dependencies are resolved automatically. Start Webmin and have it start on boot:
 
-You will now be able to install **webmin** with the command:
-```shell
-sudo yum install webmin
+```bash
+sudo systemctl enable --now webmin
 ```
 
-Press `**Y**` on output to continue installation:
+## Step 3 — Set a login password
 
-![Screenshot](http://marcinmitruk.link/img/webmin/Screenshot3.png)
+On a cloud image there's no root password, so you can't log in with "the root password" as some guides assume. Set the Webmin **root** password explicitly:
 
-Output of successfully installation:
-
-![inbound rouls](http://marcinmitruk.link/img/webmin/Screenshot1.png)
-> **All dependencies** should be resolved automatically.
-
-## Configure Webmin
-After installation of Webmin on Linux and when you try to access it over the internet
-using https://www.example.com:10000/ or https://ipaddress:10000, the browser shows following error:
-> **The Web Server** is running in SSL mode. Try the URL https://SERVER IP ADDRESS:10000/ instead.
-
-To fix this problem we have to disable the SSL mode for the control panel. Following are the steps to disable SSL mode and run webmin in normal mode.
-Update the `/etc/webmin/miniserv.conf` file and change `ssl=1` to `ssl=0`:
-```shell
-sudo nano /etc/webmin/miniserv.conf
+```bash
+sudo /usr/libexec/webmin/changepass.pl /etc/webmin root YOUR_STRONG_PASSWORD
+sudo systemctl restart webmin
 ```
 
-change line with `#ssl=1 to ssl=0`
-```shell
-logtime=168
-#ssl=1
-ssl=0
-no_ssl2=1
-no_ssl3=1
-no_tls1=1
-no_tls1_1=1
+(On some distributions the path is `/usr/share/webmin/changepass.pl`.)
+
+## Step 4 — Open port 10000 — but only to yourself
+
+Webmin listens on **TCP 10000**. You need to allow it in the EC2 **security group**, but scope it tightly — this is an admin panel, so **never** open it to `0.0.0.0/0`.
+
+In the EC2 console → your instance → **Security** → security group → **Edit inbound rules**:
+
+| Type | Protocol | Port | Source |
+| --- | --- | --- | --- |
+| Custom TCP | TCP | 10000 | **My IP** (`1.2.3.4/32`) |
+
+## Step 5 — Log in over HTTPS
+
+Browse to:
+
+```text
+https://<your-ec2-public-ip>:10000
 ```
 
-Restart Webmin
-```shell
-sudo /etc/webmin/restart
+Your browser will warn about the **self-signed certificate** — that's expected (Webmin generated it itself). Click through (**Advanced → Proceed**); the connection is still encrypted. Log in as `root` with the password you set in Step 3.
+
+> **Keep HTTPS on.** The warning is cosmetic; disabling SSL to remove it would expose your credentials. If you want a trusted certificate with no warning, point a domain at the box and use a Let's Encrypt cert (Webmin can manage this for you under *Webmin → Webmin Configuration → SSL Encryption*).
+
+## Even safer: don't open 10000 at all — use an SSH tunnel
+
+The most secure option is to leave port 10000 **closed** in the security group entirely and reach Webmin over SSH. From your machine:
+
+```bash
+ssh -L 10000:localhost:10000 ec2-user@<your-ec2-public-ip>
 ```
-Now you can access Webmin in browser using following url. Change domain name with your server IP.
-https://www.example.com:10000
 
-## Important 
->Update you security group inbound to allow `TCP` from port `10000`
+Then browse to **`https://localhost:10000`**. Webmin is reachable only through your authenticated SSH session — nothing is exposed to the internet.
 
-![inbound rouls](http://marcinmitruk.link/img/webmin/Screenshot4.png)
+## Summary
 
-
-## Wait! What is my login password?
-By default, the password of Webmin root user is the same as Linux root user. 
-However, you cannot log in as a root user since there is no password for Amazon Linux root user. 
-But you may force update the password of Webmin root user in order to login Webmin, Run the following command:
-```shell
-sudo /usr/libexec/webmin/changepass.pl /etc/webmin root NEWPASSWORD
-```
-Now restart the webmin, go back to browser and try to log in with the new password, it should work.
-```shell
-sudo /etc/webmin/restart
-```
-## Conclusion
-Now you know how to install Webmin on Amazon Linux/CentOS/RHEL. After following this tutorial, 
-you should have a fully functioning copy of Webmin set up and ready to use.
+- Add the **official Webmin repo** (with the `newkey` path) and install with `dnf`/`yum`.
+- Set the Webmin **root password** with `changepass.pl` — cloud images have none by default.
+- **Keep TLS on.** Accept the self-signed warning, or use Let's Encrypt — never set `ssl=0`.
+- **Restrict port 10000** to your own IP, or better, reach it over an **SSH tunnel** with the port closed.

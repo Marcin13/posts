@@ -1,110 +1,120 @@
 ---
 author: "Marcin M"
-title: "How to Install Docker Desktop on Kali Linux"
+title: "Install Docker Engine and Docker Desktop on Kali Linux"
 date: 2023-11-06T18:32:45+01:00
-description: "The steps below outline how to Docker Desktop on Kali Linux."
-aliases: ["debian", "docker", "kalia"]
-draft: true
-categories: ["kali"]
-tags: ["kali", "docker"]
+lastmod: 2026-12-07T10:00:00+01:00
+description: "Install Docker on Kali Linux the right way: the Docker Engine from Docker's official Debian repo with a modern signed keyring, then optionally Docker Desktop. Includes the Kali-specific codename gotcha."
+summary: "Install Docker Engine on Kali Linux using Docker's official Debian repo with a modern signed-by keyring (not the deprecated trusted.gpg.d), handle the Kali-rolling codename gotcha, then optionally add Docker Desktop."
+aliases: ["debian", "docker", "kali"]
+draft: false
+categories: ["Kali Linux", "Docker"]
+tags: ["kali", "docker", "linux"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Install-Docker-Desktop-on-Kali-Linux/cover.png"
+  alt: "Docker Engine and Docker Desktop on Kali Linux"
+  relative: false
 editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Install-Docker-Desktop-on-Kali-Linux.md"
 ---
 
-### Prerequisites
+Kali is Debian-based, so Docker installs cleanly — but there are two traps worth knowing before you start, and most guides walk straight into both.
 
- Check the [requirements](https://docs.docker.com/desktop/install/linux-install/#system-requirements) for installing Docker Desktop before you can proceed.
+**Trap 1: Engine vs Desktop.** They're different things. **Docker Engine** is the daemon and CLI you actually use to run containers. **Docker Desktop** is a GUI that runs the engine inside its own Linux VM. You almost certainly want the **Engine**; install Desktop only if you specifically want the GUI. This guide does Engine first (the important part), then Desktop as an optional extra.
 
-### 1. Update your system packages
+**Trap 2: the codename.** Kali reports its release as `kali-rolling`, but Docker's repo has no `kali-rolling` suite — it's built for Debian codenames like `bookworm`. So we pin the Debian codename Kali currently tracks rather than letting the repo auto-detect. More on that below.
 
-```shell
+## Prerequisites
+
+Check Docker's [system requirements](https://docs.docker.com/desktop/install/linux-install/#system-requirements) first — Docker Desktop in particular needs KVM virtualization support.
+
+## Part 1 — Install Docker Engine
+
+### 1. Add Docker's signing key (modern keyring)
+
+Older guides pipe the key into `/etc/apt/trusted.gpg.d/`, which trusts it for your *whole* system — bad practice and now discouraged. The correct way is a dedicated keyring referenced with `signed-by`:
+
+```bash
 sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
 ```
 
-### 2. Install required packages
+### 2. Add the repository (with the right codename)
 
-```shell
-sudo apt -y install apt-transport-https ca-certificates curl software-properties-common
+This is the Kali-specific bit. Set `CODENAME` to the Debian release Kali is based on — **`bookworm`** at the time of writing. Check [Docker's Debian install page](https://docs.docker.com/engine/install/debian/) for the current supported codenames if `bookworm` has moved on:
+
+```bash
+CODENAME=bookworm
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+https://download.docker.com/linux/debian $CODENAME stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list
 ```
 
-### 3. Download Docker GPG Key
+### 3. Install the Engine and plugins
 
-```shell
-curl -fsSL https://download.docker.com/linux/debian/gpg | \
-sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/docker-archive-keyring.gpg
-```
-
-### 4. Add Docker Repository
-
-```shell
-echo \
-"deb [arch=amd64] https://download.docker.com/linux/debian bullseye stable" | \
- sudo tee /etc/apt/sources.list.d/docker.list
-```
-
-### 5. Update your system packages again
-
-```shell
+```bash
 sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
 ```
 
-### 6. Install Docker
+### 4. Start Docker and run it without sudo
 
-```shell
-sudo apt install docker-ce docker-ce-cli containerd.io uidmap
+```bash
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
 ```
 
-### 7. Start Docker service
+Log out and back in (or run `newgrp docker`) so the group change takes effect, then verify:
 
-```shell
-sudo systemctl start docker
+```bash
+docker run --rm hello-world
 ```
 
-### 8. Add your user to the Docker group
+`Hello from Docker!` means the Engine is working. For most people, **you're done here** — you have Docker.
 
-```shell
-sudo usermod -aG docker $USER
+## Part 2 — Docker Desktop (optional)
+
+Only continue if you want the GUI. Docker Desktop for Linux is a `.deb` you install on top of the engine.
+
+> **Version note:** Docker Desktop releases move quickly and some builds have had rough edges on Kali specifically. Grab the current `.deb` from the [official download page](https://docs.docker.com/desktop/setup/install/linux/debian/) rather than hardcoding an old version — Docker's own page always links the latest supported build.
+
+Download the current package from that page, then install it (replace the filename with what you downloaded):
+
+```bash
+sudo apt install -y ./docker-desktop-amd64.deb
 ```
 
-### 9. Download Docker Desktop Package
+Start and enable it at the **user** level (Desktop runs as your user, not as a system service):
 
-> **Warning:** The latest known working version of Docker Desktop is reported to be **4.23.0**. However, using a version higher than 4.23.0 might cause issues, including potential damage to your Docker setup. I strongly recommend against installing a version beyond 4.23.0. If you choose to do so, be aware that it may adversely affect your Docker environment
-
-```shell
-wget https://desktop.docker.com/linux/main/amd64/docker-desktop-4.23.0-amd64.deb
-```
-
-### 10. Install Docker Desktop Package
-
-> **Warning:** Latest confirmed stable Docker Desktop version is **4.23.0**. Installing a version higher than 4.23.0 may cause issues and potentially damage your Docker setup. I strongly advise against installing versions beyond 4.23.0, as it can adversely affect your Docker environment
-
-```shell
-sudo apt install ./docker-desktop-4.23.0-amd64.deb
-```
-
-### 11. Start Docker Desktop service (user level)
-
-```shell
+```bash
 systemctl --user start docker-desktop
+systemctl --user enable docker-desktop   # launch on login
 ```
 
-### 12. Enable Docker Desktop service (user level)
+To stop it:
 
-```shell
-systemctl --user enable docker-desktop
-```
-
-### 13. Stop Docker Desktop service (user level)
-
-```shell
+```bash
 systemctl --user stop docker-desktop
 ```
 
-### Summary
+Docker Desktop also installs its own context. Switch between the Desktop VM and the system engine with:
 
-These commands guide you through installing Docker on a Debian-based system. They cover updating packages, adding the Docker APT repository, installing Docker components, starting Docker services, and managing Docker Desktop at the user level. Ensure to check system requirements before proceeding.
+```bash
+docker context ls
+docker context use default          # the system Engine
+docker context use desktop-linux    # the Desktop VM
+```
 
-![Screenshot.png](http://marcinmitruk.link/img/Install-Docker-Desktop-on-Kali-Linux/Screenshot1.png)
+## Summary
+
+- Install the **Engine** with Docker's official Debian repo and a **`signed-by` keyring** — not `trusted.gpg.d`.
+- On Kali, pin the Debian **codename** (`bookworm`) because `kali-rolling` isn't a Docker suite.
+- Add yourself to the `docker` group so you don't need `sudo`.
+- **Docker Desktop is optional** — a GUI layer on top. Most workflows only need the Engine.

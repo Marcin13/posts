@@ -1,110 +1,164 @@
 ---
 author: "Marcin M"
-title: "Install NGINX on Debian Ubuntu"
+title: "Install NGINX on Debian and Ubuntu"
 date: 2022-06-25T11:13:13+01:00
-description: "You need to install NGINX Open Source on a Debian or Ubuntu machine.."
+lastmod: 2026-12-07T10:00:00+01:00
+description: "Two clean ways to install NGINX on Debian or Ubuntu: the quick distro package, or the official nginx.org repo with a modern signed keyring for the newest stable release. Plus the commands you actually use day to day."
+summary: "Install NGINX on Debian/Ubuntu two ways: the quick distro package, or the official nginx.org repo with a modern signed keyring. Plus the day-to-day nginx commands."
 aliases: []
 draft: false
-categories: ["NGINX","server"]
-tags: ["nginx", "server"]
+categories: ["NGINX", "Server"]
+tags: ["nginx", "server", "debian", "ubuntu", "linux"]
 ShowToc: true
-TocOpen: true
+TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Install-NGINX-on-Debian-Ubuntu/cover.png"
+  alt: "Install NGINX on Debian and Ubuntu"
+  relative: false
 ---
-To get started with NGINX Open Source or NGINX Plus, you first need to install it
-on a system and learn some basics.
 
-# Installing on Debian/Ubuntu
+NGINX is the web server and reverse proxy I reach for most: fast, light, and happy to sit in front of anything. On Debian and Ubuntu there are two sensible ways to install it, and it's worth knowing which one you want **before** you start.
 
-Create a file named /etc/apt/sources.list.d/nginx.list that contains the following
-contents:
-```shell
-sudo nano /etc/apt/sources.list.d/nginx.list
-```
-content of _nginx.list_
-```text
-deb http://nginx.org/packages/mainline/OS/ CODENAME nginx
-deb-src http://nginx.org/packages/mainline/OS/ CODENAME nginx
-```
-check you system OS and CODENAME 
-```shell
-lsb_release -a
-```
-the file _nginx.list_ should be look like below
-```shell
-# comment
-deb http://nginx.org/packages/mainline/ubuntu/ focal nginx
-deb-src http://nginx.org/packages/mainline/ubuntu/ focal nginx
+- **[The distro package](#option-a-the-distro-package-quickest)** — `apt install nginx`. One line, well integrated, slightly older version. Perfect for most setups.
+- **[The official nginx.org repo](#option-b-the-official-nginx-repo-newest-stable)** — a few more steps, but you get the newest stable release straight from NGINX, with a proper signed keyring.
+
+Pick one. You don't need both.
+
+## Option A: the distro package (quickest)
+
+For most servers this is all you need:
+
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y nginx
 ```
 
-Alter the file, replacing OS at the end of the URL with ubuntu or debian, depending
-on your distribution. Replace CODENAME with the code name for your distribu‐
-tion; jessie or stretch for Debian, or trusty, xenial, artful, or bionic for
-Ubuntu. Then, run the following commands:
+> **A small but important detail:** run `apt update && apt upgrade`, with **`&&`**, not a single `&`. A single `&` sends `apt update` to the background and starts `apt upgrade` immediately against a stale package list, which is a classic copy-paste trap. `&&` runs the second command only after the first one succeeds.
 
-Get key
-```shell
-sudo wget http://nginx.org/keys/nginx_signing.key
-```
-add key
-```shell
-sudo apt-key add nginx_signing.key
-```
-full update
-```shell
-sudo bash -c "apt update & apt upgrade -y && apt autoremove -y"
-```
-and now install NGINX
-```shell
-sudo apt-get install -y nginx
-```
-start NGINX
-```shell
-sudo /etc/init.d/nginx start
+That's it, [jump to verifying the install](#verify-the-install). The version you get is whatever your release ships, which is stable and patched but a little behind. If you specifically need the latest features, use the official repo instead.
+
+## Option B: the official NGINX repo (newest stable)
+
+This pulls NGINX straight from `nginx.org`. The old guides you'll find online use `apt-key add`, which is **deprecated and removed** in current Debian/Ubuntu. The modern, correct way is a dedicated keyring referenced with `signed-by`.
+
+### 1. Install the prerequisites
+
+```bash
+sudo apt update
+sudo apt install -y curl gnupg2 ca-certificates lsb-release debian-archive-keyring
 ```
 
-## Verifying Your Installation
+### 2. Import the NGINX signing key into its own keyring
 
-```shell
+```bash
+curl -fsSL https://nginx.org/keys/nginx_signing.key \
+  | sudo gpg --dearmor -o /usr/share/keyrings/nginx-archive-keyring.gpg
+```
+
+Verify the key fingerprint matches NGINX's published one (`573B FD6B 3D8F BC64 1079 A6AB ABF5 BD82 7BD9 BF62`):
+
+```bash
+gpg --dry-run --quiet --no-keyring --import --import-options import-show \
+  /usr/share/keyrings/nginx-archive-keyring.gpg
+```
+
+### 3. Add the repository
+
+The repo URL includes your **distribution** (`ubuntu` or `debian`) and your **codename**. Find the codename with:
+
+```bash
+. /etc/os-release && echo "$ID $VERSION_CODENAME"
+# e.g. "ubuntu jammy"  or  "debian bookworm"
+```
+
+Then add the repo (this example is the **stable** branch; swap `stable` for `mainline` if you want the newest features):
+
+```bash
+echo "deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] \
+http://nginx.org/packages/$(. /etc/os-release && echo $ID)/ \
+$(. /etc/os-release && echo $VERSION_CODENAME) nginx" \
+  | sudo tee /etc/apt/sources.list.d/nginx.list
+```
+
+Pin the official repo so it wins over the distro package:
+
+```bash
+echo -e "Package: *\nPin: origin nginx.org\nPin-Priority: 900" \
+  | sudo tee /etc/apt/preferences.d/99nginx
+```
+
+### 4. Install
+
+```bash
+sudo apt update
+sudo apt install -y nginx
+```
+
+## Start and enable NGINX
+
+Both options install a systemd service. Start it now and have it start on boot:
+
+```bash
+sudo systemctl enable --now nginx
+```
+
+(`enable --now` does both at once. On very old init systems you'd use `sudo service nginx start`, but systemd is standard on current Debian and Ubuntu.)
+
+## Verify the install
+
+Check the version and that the service is up:
+
+```bash
 nginx -v
+systemctl status nginx
 ```
-You can confirm that NGINX is running by using the following command:
-```shell
-ps -ef | grep nginx
+
+Then confirm it actually answers requests:
+
+```bash
+curl -I http://localhost
 ```
-To verify that NGINX is returning requests correctly, use your browser to make a
-request to your machine or use curl.
-```shell
-curl localhost
+
+You want to see `HTTP/1.1 200 OK` and a `Server: nginx` header. From another machine, browse to the server's IP and you should get the NGINX welcome page.
+
+> **Nothing on port 80?** If the server is on a cloud provider, the web port is almost certainly blocked at the firewall. On AWS open HTTP/HTTPS in the security group; on Oracle Cloud see my note on [opening ports 80 and 443](/posts/how-to-open-ports-80-and-443-on-an-oracle-cloud-instance/).
+
+## The NGINX commands you'll actually use
+
+`nginx` takes a handful of flags that are worth committing to memory:
+
+| Command | What it does |
+| --- | --- |
+| `nginx -t` | **Test the config** for syntax errors. Run this before every reload |
+| `nginx -T` | Test **and** print the full resolved config — great for support and debugging |
+| `nginx -v` / `nginx -V` | Version; `-V` also shows build options and compiled-in modules |
+| `nginx -s reload` | Reload config with **zero downtime** (finishes in-flight requests) |
+| `nginx -s quit` | Graceful stop (lets current requests finish) |
+| `nginx -s stop` | Immediate stop |
+| `nginx -s reopen` | Reopen log files (use this after log rotation) |
+
+In practice the golden two-step for any config change is:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
 ```
-## NGINX commands
 
-**nginx -h** -- Shows the NGINX help menu.
+Test first, reload only if the test passes. That one habit will save you from taking a site down with a stray semicolon.
 
-**nginx -v** --  Shows the NGINX version.
+## Where things live
 
-**nginx -V** --  Shows the NGINX version, build information, and configuration arguments,
-which shows the modules built into the NGINX binary.
+| Path | What it is |
+| --- | --- |
+| `/etc/nginx/nginx.conf` | Main config file |
+| `/etc/nginx/conf.d/` | Drop-in configs (nginx.org package) |
+| `/etc/nginx/sites-available/` + `sites-enabled/` | Per-site configs (distro package) |
+| `/var/log/nginx/` | `access.log` and `error.log` |
+| `/usr/share/nginx/html/` or `/var/www/html/` | Default web root |
 
-**nginx -t** --  Tests the NGINX configuration.
+## Summary
 
-**nginx -T** --  Tests the NGINX configuration and prints the validated configuration to the
-screen. This command is useful when seeking support.
-
-**nginx -s signal** --  The -s flag sends a signal to the NGINX master process. You can send signals
-such as **stop**, **quit**, **reload**, and **reopen**. The stop signal discontinues the
-NGINX process immediately. The quit signal stops the NGINX process after it
-finishes processing inflight requests. The reload signal reloads the configuration.
-The reopen signal instructs NGINX to reopen logfiles.
-
-## Discussion
-The file you just created instructs the advanced package tool (APT) package manage‐
-ment system to utilize the Official NGINX package repository. Modifying the file to
-provide the correct endpoint and code name for your distribution ensures that the
-APT utility receives the correct .deb packages for your system. The following com‐
-mands download the NGINX GPG package signing key and import it into APT. Pro‐
-viding APT the signing key enables the APT system to validate packages from the
-repository. The apt-get update command instructs the APT system to refresh its
-package listings from its known repositories. After the package list is refreshed, you
-can install NGINX Open Source from the Official NGINX repository. After you
-install it, the final command starts NGINX.
+- For most setups, **`apt install nginx`** is all you need.
+- For the newest stable release, add the **official nginx.org repo with a `signed-by` keyring** — never the deprecated `apt-key`.
+- Always use **`&&`** between `apt update` and `apt upgrade`.
+- Make `sudo nginx -t && sudo systemctl reload nginx` your reflex for every change.

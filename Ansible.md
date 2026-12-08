@@ -1,130 +1,173 @@
 ---
 author: "Marcin M"
-title: "Ansible"
+title: "Ansible: Inventory, Ad-hoc Commands and Your First Playbook"
 date: 2022-07-14T17:14:30+01:00
-description: "Ansible comments and initial configuration."
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Get productive with Ansible: build an inventory, wire up ansible.cfg, run ad-hoc commands against all your hosts, and write your first idempotent playbook to install software — agentless, over SSH."
+summary: "The practical starting point for Ansible: inventory, ansible.cfg, ad-hoc commands (ping, gather_facts), and a first idempotent playbook that installs Apache + PHP. Agentless, over SSH, with --check for dry runs."
 aliases: ["Ansible"]
-draft: true
-categories: ["Ansible"]
-tags: ["Ansible", "automation"]
+draft: false
+categories: ["Ansible", "Automation"]
+tags: ["ansible", "automation", "devops", "playbook"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Ansible/cover.png"
+  alt: "Ansible inventory, ad-hoc commands and playbooks"
+  relative: false
 editPost:
-   URL: "https://github.com/Marcin13/posts/blob/master/Ansible.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Ansible.md"
 ---
-## First steps I made to start my adventure with Ansible
 
-Please go to the official web for instructions on installing Ansible - this is the best way.
+Ansible is the tool I reach for whenever I need to do the *same thing* to more than one server. Its best feature is what it *doesn't* need: **no agent** on the managed machines. It connects over SSH, runs the task, and disconnects. That's the whole model.
 
-- [Installing and upgrading Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html#installing-and-upgrading-ansible)
+![Diagram: an Ansible control node pushes tasks over SSH to several managed nodes, none of which run an agent](https://marcinmitruk.link/img/Ansible/architecture.png)
 
-Ansible's installation and version
+This is the third part of the series — it assumes you've [set up an SSH key](/posts/generate-an-ssh-key-for-ansible/) and [installed Ansible](/posts/ansible-setup/).
 
-```shell
-ansible --version
-```
+## 1. The inventory — list your hosts
 
-Create Inventory
+The **inventory** tells Ansible which machines exist. The simplest form is an INI file, one host per line. Group them so you can target a subset:
 
-```shell
-#inventory file
+```ini
+# inventory
+[web]
 192.168.1.171
 192.168.1.172
+
+[db]
 192.168.1.173
 ```
 
-Create ansible.cfg
+Now `web`, `db` or `all` are valid targets.
 
-```shell
-#ansible.cfg
+## 2. ansible.cfg — stop repeating yourself
+
+Without config, every command needs `-i inventory`, `--private-key`, `--user`… Put those defaults in an `ansible.cfg` in your project directory:
+
+```ini
+# ansible.cfg
 [defaults]
-inventory = inventory
-private_key_file = ~/.ssh/ansible/
-remote_user = ubuntu
+inventory            = inventory
+remote_user          = ubuntu
+private_key_file     = ~/.ssh/ansible
+host_key_checking    = True
 ```
 
-Test Ansible is working
+> Keep `host_key_checking = True` in any real environment — it's what protects you from connecting to an impersonated host. You can set it to `False` only for throwaway labs where host keys churn constantly.
 
-```shell
-ansible all --key-file ~/.ssh/ansible -i inventory -m ping
-```
+## 3. Ad-hoc commands — one-offs across every host
 
-After creating config.cfg ansible command can be simplified
+Ad-hoc commands run a single module without a playbook. Start with `ping` (not an ICMP ping — it checks SSH + Python are working):
 
-```shell
+```bash
 ansible all -m ping
 ```
 
-List all the hosts in the inventory
+```text
+192.168.1.171 | SUCCESS => { "ping": "pong" }
+192.168.1.172 | SUCCESS => { "ping": "pong" }
+192.168.1.173 | SUCCESS => { "ping": "pong" }
+```
 
-```shell
+Other everyday ad-hoc commands:
+
+```bash
+# List which hosts a pattern matches
 ansible all --list-hosts
-```
 
-Gather facts about your hosts
-
-```shell
+# Gather all facts about the hosts (OS, IPs, memory, …)
 ansible all -m gather_facts
-```
 
-Gather facts about your hosts, but limit it to just one host
-
-```shell
+# ...limited to one host
 ansible all -m gather_facts --limit 192.168.1.171
+
+# Run an arbitrary shell command everywhere
+ansible web -m command -a "uptime"
 ```
 
-### install apache and PHP support for apache
+Because `ansible.cfg` sets the inventory, user and key, these stay short — no `-i`/`--key-file` needed.
 
-install_apache.yml
+## 4. Your first playbook — idempotent and repeatable
+
+A **playbook** is a YAML file describing the desired state. This one installs Apache and PHP on Ubuntu hosts. **Watch the indentation** — YAML is strict, and the version of this that circulates online has the `become`/`tasks` keys mis-indented, which won't run:
 
 ```yaml
+# install_apache.yml
 ---
-
 - hosts: all
- become: true
- tasks:
-
- - name: install apache and php for Ubuntu servers
-   apt:
-     name:
-       - apache2
-       - libapache2-mod-php
-     state: latest
-     update_cache: yes
-   when: ansible_distribution == "Ubuntu"
+  become: true
+  tasks:
+    - name: Install Apache and PHP on Ubuntu servers
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - libapache2-mod-php
+        state: latest
+        update_cache: true
+      when: ansible_distribution == "Ubuntu"
 ```
 
-### remove the apache package and remove PHP support for apache
+Key ideas:
 
-remove_apache.yml
+- `become: true` runs tasks with `sudo`.
+- `state: latest` is **declarative** — Ansible installs the packages only if they're missing or outdated. Run it twice and the second run changes nothing. That's **idempotency**, the whole point of Ansible.
+- `when:` makes the task conditional on a gathered fact.
+
+Run it:
+
+```bash
+ansible-playbook install_apache.yml
+```
+
+### Dry run first with --check
+
+Before any playbook touches a server, preview what it *would* do without making changes:
+
+```bash
+ansible-playbook --check install_apache.yml
+```
+
+This is the habit that saves you from surprises on real infrastructure.
+
+## 5. The reverse playbook
+
+Because playbooks describe state, "undo" is just another desired state — `absent`:
 
 ```yaml
+# remove_apache.yml
 ---
-
 - hosts: all
- become: true
- tasks:
-
- - name: remove apache2 package
-   apt:
-     name: apache2
-     state: absent
-
- - name: remove php support for apache
-   apt:
-     name: libapache2-mod-php
-     state: absent
+  become: true
+  tasks:
+    - name: Remove Apache and its PHP module
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - libapache2-mod-php
+        state: absent
 ```
 
-with parameter -C, --check doesn't make any changes; instead, try to predict some changes that may occur
-
-```shell
-ansible-playbook -C remove_apache.yml
+```bash
+ansible-playbook --check remove_apache.yml   # preview
+ansible-playbook remove_apache.yml           # apply
 ```
 
-Ansible documentation
+## Finding modules and options
 
-```shell
-ansible-doc service
+Ansible has a module for almost everything. Look one up from the command line:
+
+```bash
+ansible-doc apt
+ansible-doc ansible.builtin.service
 ```
+
+## Summary
+
+- The **inventory** lists hosts (grouped); **ansible.cfg** stores your defaults.
+- **Ad-hoc commands** (`ansible all -m ping`) are great for one-offs.
+- **Playbooks** describe desired state and are **idempotent** — safe to re-run.
+- Preview with **`--check`**, mind your **YAML indentation**, and look up modules with **`ansible-doc`**.
+
+That completes the series: [SSH key](/posts/generate-an-ssh-key-for-ansible/) → [install](/posts/ansible-setup/) → playbooks.

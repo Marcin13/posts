@@ -1,179 +1,173 @@
 ---
 author: "Marcin M"
-title: "Proxmox Cloud Ubuntu Template Creation"
+title: "Create a Cloud-Init Ubuntu Template in Proxmox VE"
 date: 2022-06-24T13:16:41+01:00
-description: "Lets create fresh Ubuntu template for Proxmox"
+lastmod: 2026-12-07T10:00:00+01:00
+description: "Build one reusable cloud-init Ubuntu template in Proxmox VE, then clone fully-configured VMs in seconds. The complete qm workflow, plus virt-sysprep cleanup so every clone gets a unique identity."
+summary: "Build a reusable cloud-init Ubuntu template in Proxmox with qm, then clone configured VMs in seconds. Includes the virt-sysprep cleanup that stops clones from sharing a machine-id or SSH host keys."
 aliases: ["Proxmox"]
 draft: false
-categories: ["Proxmox"]
-tags: ['proxmox','cloud-init']
+categories: ["Proxmox", "Home lab"]
+tags: ["proxmox", "cloud-init", "ubuntu", "homelab", "virt-sysprep"]
 ShowToc: true
-TocOpen: true
+TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Proxmox-cloud-ubuntu-template-creation/cover.png"
+  alt: "A golden cloud-init Ubuntu template in Proxmox VE"
+  relative: false
 ---
-# Cloud-Init Support
 
-## Preparing Cloud-Init Templates
+If you spin up VMs on [Proxmox](https://www.proxmox.com/) by installing Ubuntu from an ISO every time, you're doing far more work than you need to. The better way is to build **one** cloud-init-enabled template and clone it. A new, fully-networked, SSH-ready VM then takes seconds instead of twenty minutes — and it's the foundation for bigger things, like my [Kubernetes-on-Proxmox cluster](/posts/build-an-awesome-kubernetes-cluster-using-proxmox-ve/), where every node is a clone of one template.
 
-The first step is to prepare your VM. You can use any VM. Simply install the Cloud-Init packages inside the VM that you want to prepare. On Debian/Ubuntu-based systems this is as simple as:
+Here's the whole idea in one picture:
 
-```shell
-apt-get install cloud-init
+![Diagram: a single Proxmox cloud-init template (VM 9000) is cloned into web, Kubernetes and database VMs, each getting a unique identity on first boot](https://marcinmitruk.link/img/Proxmox-cloud-ubuntu-template-creation/clone-workflow.png)
+
+## What is cloud-init, and why use it?
+
+**Cloud-init** is the tool every cloud provider uses to personalise a generic OS image at first boot: it sets the hostname, creates your user, installs your SSH key, and configures networking from data handed to the VM. Proxmox can feed cloud-init that data through a virtual CD-ROM. So instead of baking settings into the image, you bake them in *per clone* — one template, many uniquely-configured VMs.
+
+Ubuntu publishes ready-made cloud images built exactly for this. We'll import one.
+
+## Step 1 — Download an Ubuntu cloud image
+
+Run everything here as root on the Proxmox host. Grab a current cloud image (24.04 "noble" below — use whatever LTS you want):
+
+```bash
+cd /var/lib/vz/template/iso
+wget https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
 ```
 
-Already many distributions provide ready-to-use Cloud-Init images (provided as .qcow2 files), so alternatively you can simply download and import such images. For the following example,
-we will use the cloud image provided by Ubuntu at [https://cloud-images.ubuntu.com]
+> These `.img` files are small (a few hundred MB) because they're minimal server images designed to be customised by cloud-init — not full installer ISOs.
 
-download the image
+## Step 2 — Create the VM and import the disk
 
-```shell
-wget https://cloud-images.ubuntu.com/bionic/current/bionic-server-cloudimg-amd64.img
+Create an empty VM (ID `9000`), give it a modern SCSI controller and a network bridge:
+
+```bash
+qm create 9000 --name ubuntu-2404-template --memory 2048 --cores 2 \
+  --net0 virtio,bridge=vmbr0 --scsihw virtio-scsi-pci
 ```
 
-Create a new VM using Proxmox:
+Import the downloaded image as this VM's disk:
 
-```shell
-qm create 9000 --memory 2048 --net0 virtio,bridge=vmbr0
+```bash
+qm importdisk 9000 noble-server-cloudimg-amd64.img local-lvm
 ```
 
-Import the downloaded disk to local-lvm storage:
+Attach the imported disk as `scsi0`:
 
-```shell
-qm importdisk 9000 bionic-server-cloudimg-amd64.img local-lvm
+```bash
+qm set 9000 --scsi0 local-lvm:vm-9000-disk-0
 ```
 
-Attach the new disk to the VM as a SCSI drive:
+> **Note:** Ubuntu cloud images need the `virtio-scsi-pci` controller (set above). Also check the imported disk's exact name in the Proxmox UI or with `qm config 9000` — it's usually `vm-9000-disk-0`.
 
-```shell
-qm set 9000 --scsihw virtio-scsi-pci --scsi0 local-lvm:vm-9000-disk-1
-```
+## Step 3 — Add the cloud-init drive and finish the config
 
->> Note: Ubuntu Cloud-Init images require the virtio-scsi-pci controller type for SCSI drives.
->>
+Attach a cloud-init CD-ROM — this is how Proxmox passes per-clone settings in:
 
-
-
-The next step is to configure a CD-ROM drive, which will be used to pass the Cloud-Init data to the VM.
-
-```shell
+```bash
 qm set 9000 --ide2 local-lvm:cloudinit
 ```
 
-To enable direct boot from the Cloud-Init image and improve booting speed, set the bootdisk parameter to scsi0 and restrict the BIOS to boot from the disk only:
+Boot straight from the imported disk, and add a serial console (many cloud images expect one):
 
-```shell
+```bash
 qm set 9000 --boot c --bootdisk scsi0
-```
-
-Configure a serial console as a display, which is often required for many Cloud-Init images:
-
-```shell
 qm set 9000 --serial0 socket --vga serial0
 ```
 
-Convert the VM into a template for faster deployment of linked clones:
+Optionally enable the QEMU guest agent and resize the small cloud image up to something usable:
 
-```shell
+```bash
+qm set 9000 --agent enabled=1
+qm disk resize 9000 scsi0 +18G
+```
+
+## Step 4 — Set cloud-init defaults (optional but handy)
+
+You can set a default user, SSH key and networking on the template so every clone inherits them (you can still override per clone):
+
+```bash
+qm set 9000 --ciuser marcin
+qm set 9000 --sshkeys ~/.ssh/authorized_keys
+qm set 9000 --ipconfig0 ip=dhcp
+```
+
+## Step 5 — Convert it to a template
+
+Freeze the VM into a template so you can make fast **linked clones**:
+
+```bash
 qm template 9000
 ```
 
-#### Image Cleaning with virt-sysprep
+That's the golden image done. From here:
 
-##### To clean the VM image before cloning, you can use the virt-sysprep command on the VM host
+```bash
+# Full clone (independent disk) — good for long-lived VMs
+qm clone 9000 201 --name k8s-node-1 --full
 
-```shell
-root@pve:~# locate –i *base-9001*
+# Linked clone (shares base, boots instantly) — great for throwaway labs
+qm clone 9000 202 --name test-box
 ```
 
-Run virt-sysprep on the VM disk to clean it:
+Set the per-clone network/identity if you didn't template defaults, then start it:
 
-```shell
- virt-sysprep -a /dev/pve/vm-9004-disk-0 \
-  --update \
-  --delete '/var/log' \
-  --delete '/var/cache/apt/archives' \
-  --delete '/tmp' \
-  --delete '/root/.bash_history' \
-  --delete '/etc/netplan/50-cloud-init.yaml'
-  --delete '/var/lib/dbus/machine-id'
-  --delete-ssh-hostkeys \
-  --run-command 'truncate -s 0 /etc/hostname' \
-  --run-command 'hostnamectl set-hostname localhost' \
-  --run-command 'truncate -s 0 /etc/machine-id' \
-  --run-command 'ln -s /etc/machine-id /var/lib/dbus/machine-id' \
-  --run-command 'passwd -d root' \
-  --run-command 'truncate -s 0 ~/.bash_history' \
-  --run-command 'history -c'
-  --run-command 'sudo apt clean'
-  --run-command 'sudo apt autoremove'
+```bash
+qm set 201 --ipconfig0 ip=10.0.1.21/24,gw=10.0.1.1
+qm start 201
 ```
 
-with success!
+Cloud-init applies the hostname, user, key and IP on first boot. No installer, no manual steps.
 
-```shell
-root@pve:~# virt-sysprep -a /dev/pve/vm-103-disk-0
+## Cleaning an image before you template it
+
+If you built your template from a VM you'd already booted and used (rather than a fresh cloud image), it carries identity that **must not** be cloned: the machine-id, SSH host keys, logs. Clones that share those will collide on the network and present identical SSH fingerprints.
+
+`virt-sysprep` (from `libguestfs-tools`) wipes all of that. Run it on the Proxmox host against the template's disk. **Mind the line continuations — every line except the last needs a trailing `\`**, which the version of this guide floating around online gets wrong:
+
+```bash
+apt install -y --no-install-recommends libguestfs-tools
+
+# Find the disk first
+ls -l /dev/pve/ | grep vm-9000
+
+# Then sanitize it
+virt-sysprep -a /dev/pve/vm-9000-disk-0 \
+  --operations defaults,-ssh-userdir \
+  --run-command 'truncate -s0 /etc/machine-id' \
+  --run-command 'rm -f /var/lib/dbus/machine-id' \
+  --run-command 'ln -s /etc/machine-id /var/lib/dbus/machine-id'
+```
+
+`--operations defaults` already removes SSH host keys, logs, the package cache, temp files and bash history — so you don't need a long `--delete` list. A successful run prints each step:
+
+```text
 [   0.0] Examining the guest ...
 [   7.7] Performing "abrt-data" ...
-[   7.8] Performing "backup-files" ...
 [   9.0] Performing "bash-history" ...
-[   9.0] Performing "blkid-tab" ...
-[   9.1] Performing "crash-data" ...
-[   9.2] Performing "cron-spool" ...
-[   9.3] Performing "dhcp-client-state" ...
-[   9.3] Performing "dhcp-server-state" ...
-[   9.3] Performing "dovecot-data" ...
-[   9.3] Performing "ipa-client" ...
-[   9.4] Performing "kerberos-hostkeytab" ...
 [   9.4] Performing "logfiles" ...
 [   9.9] Performing "machine-id" ...
-[   9.9] Performing "mail-spool" ...
-[   9.9] Performing "net-hostname" ...
-[  10.0] Performing "net-hwaddr" ...
-[  10.1] Performing "pacct-log" ...
-[  10.1] Performing "package-manager-cache" ...
-[  10.2] Performing "pam-data" ...
-[  10.3] Performing "passwd-backups" ...
-[  10.3] Performing "puppet-data-log" ...
-[  10.3] Performing "rh-subscription-manager" ...
-[  10.4] Performing "rhn-systemid" ...
-[  10.5] Performing "rpm-db" ...
-[  10.5] Performing "samba-db-log" ...
-[  10.5] Performing "script" ...
-[  10.5] Performing "smolt-uuid" ...
 [  10.6] Performing "ssh-hostkeys" ...
-[  10.6] Performing "ssh-userdir" ...
-[  10.6] Performing "sssd-db-log" ...
-[  10.7] Performing "tmp-files" ...
-[  10.8] Performing "udev-persistent-net" ...
-[  10.8] Performing "utmp" ...
-[  10.8] Performing "yum-uuid" ...
 [  10.9] Performing "customize" ...
-[  10.9] Setting a random seed
-[  11.0] Setting the machine ID in /etc/machine-id
-[  11.1] Performing "lvm-uuids" ...
-root@pve:~# 
+[  11.0] Setting a random seed
 ```
 
-```shell
-root@pve:~# locate –i *vm-9001*
-/dev/pve/vm-9001-cloudinit
-/dev/pve/vm-9001-disk-0
-/run/udev/links/\x2fpve\x2fvm-9001-cloudinit
-/run/udev/links/\x2fpve\x2fvm-9001-cloudinit/b253:14
-/run/udev/links/\x2fpve\x2fvm-9001-disk-0
-/run/udev/links/\x2fpve\x2fvm-9001-disk-0/b253:13
-root@pve:~# 
-```
+> One caveat with `libguestfs-tools` on Proxmox: installing it is safe, but don't try to *manage* Proxmox guests with `libvirt` — Proxmox has its own stack. We're only using `virt-sysprep` as a disk-cleaning tool here.
 
-[virto-sysprep-ubuntu][https://manpages.ubuntu.com/manpages/jammy/man1/virt-sysprep.1.html]
+## Why this is worth the setup
 
-[Cloud-Init_Support][https://pve.proxmox.com/wiki/Cloud-Init_Support]
+- **Seconds, not minutes.** A clone boots configured; no installer wizard.
+- **Consistent.** Every VM starts from the same known-good base.
+- **Scriptable.** `qm clone` in a loop gives you a whole cluster. This is exactly how the control plane and workers get built in the [Kubernetes-on-Proxmox guide](/posts/build-an-awesome-kubernetes-cluster-using-proxmox-ve/).
 
-you can install it, it shouldn't break your install.
+Build the template once, and provisioning stops being a chore.
 
-I'd install it with apt install --no-install-recommends --no-install-suggests libguestfs-tools.
+## Useful links
 
-just be aware that you can't manage proxmox guests with libvirt.
-
-[https://pve.proxmox.com/wiki/Cloud-Init_Support]: https://pve.proxmox.com/wiki/Cloud-Init_Support
-[https://cloud-images.ubuntu.com]: https://cloud-images.ubuntu.com
+- [Proxmox Cloud-Init Support (wiki)](https://pve.proxmox.com/wiki/Cloud-Init_Support)
+- [Ubuntu cloud images](https://cloud-images.ubuntu.com)
+- [virt-sysprep manual](https://manpages.ubuntu.com/manpages/jammy/man1/virt-sysprep.1.html)

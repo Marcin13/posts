@@ -1,115 +1,177 @@
 ---
-author: "Marcin"
-title: "SSH into EC2 in Private Subnet"
+author: "Marcin M"
+title: "SSH into an EC2 Instance in a Private Subnet"
 date: 2022-04-29T10:34:52+01:00
-description: "You can SSH into EC2 instances in a private subnet using SSH agent forwarding"
+lastmod: 2026-12-07T10:00:00+01:00
+description: "An instance in a private subnet has no public IP, so you can't SSH to it directly. Here are three clean ways in: ProxyJump through a bastion, SSH agent forwarding, and the no-bastion option, SSM Session Manager."
+summary: "Three ways to reach an EC2 instance that has no public IP: ProxyJump through a bastion host (recommended), SSH agent forwarding, and AWS SSM Session Manager (no bastion at all)."
 aliases: ["SSH to Private Subnet from public subnets"]
 draft: false
-categories: ["aws","cmd"]
-tags: ["aws","SSH","private subnets"]
+categories: ["AWS", "Networking"]
+tags: ["aws", "SSH", "private subnets", "bastion", "ec2"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/SSH-into-EC2-in-Private-Subnet/cover.png"
+  alt: "SSH into a private EC2 instance through a bastion host"
+  relative: false
 editPost:
-      URL: "https://github.com/Marcin13/posts/blob/master/SSH_into_EC2_in_Private_Subnet.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/SSH-into-EC2-in-Private-Subnet.md"
 ---
 
-![SSH into EC2 in Private Subnet](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/SSH-into-EC2-in-Private-Subnet-Amazon-AWS-600x382.jpg#center)
+A good VPC keeps your real workloads in **private subnets**: databases, app servers, anything that shouldn't be reachable from the internet. Those instances have **no public IP**, so you can't just `ssh` to them from your laptop. You need a way in that doesn't involve giving every box a public address.
 
-You might be running Amazon EC2 instances in public and private subnets and need a way to SSH into the EC2 instances in the private subnet. You can SSH into EC2 instances in a private subnet using SSH **agent forwarding**. This method allows you to securely connect to Linux instances in private Amazon VPC subnets via a bastion host (aka jump host) that is located in a public subnet.
+This guide shows three, from the one I reach for most to the one that needs no bastion at all:
 
-The SSH-agent is a key manager for SSH, which holds keys and certificates in memory. The SSH agent keeps private keys safe and saves you from typing a passphrase each time while you connect to a server.  The SSH Agent forwarding feature allows a local SSH agent to reach through an existing SSH connection and authenticate on a remote server.
+1. **[ProxyJump](#1-proxyjump-the-clean-modern-way)** — one `ssh -J` command through a bastion. The simplest safe option.
+2. **[SSH agent forwarding](#2-ssh-agent-forwarding-the-classic-way)** — the classic method, with a caveat worth knowing.
+3. **[SSM Session Manager](#3-no-bastion-at-all-ssm-session-manager)** — no bastion, no open SSH port, no key on the instance.
 
-This means you can connect from your computer where your SSH public key file is located and authenticate straight through to the instance in the private subnet via the bastion host in the public subnet. This is depicted in the image below (note that the SSH keys only exist on the client computer):
+![Diagram: your laptop connects by SSH to a bastion host in the public subnet, which forwards the connection to an app instance in the private subnet; the private key stays only on the laptop](https://marcinmitruk.link/img/SSH-into-EC2-in-Private-Subnet/bastion-diagram.png)
 
-![SSH into EC2](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/SSH-into-EC2-1024x479.jpg)
+## The setup
 
-> **NOTE:** SSH agent forwarding should be enabled with caution as allowing SSH agent forwarding creates a security risk as anyone with root access on the remote host can directly access your local SSH agent through the socket and use the keys by impersonating you on other machines on the network.
+The classic pattern is a **bastion host** (also called a jump host): a small, hardened instance in a **public subnet** whose only job is to be the single door into your VPC. From it you reach the private instances over the internal network.
 
-## What’s SSH and how is it used with Amazon EC2 instances?
+You need:
 
-Secure Shell (SSH) is a cryptographic network protocol that can be used to securely connect to a computer operating system over an unsecured network. The easiest way to issue commands on an Amazon EC2 Linux instance is to connect to it using a terminal/command line over the SSH protocol. Commands can then be issued as if you were directly working on the computer.
+- A **bastion** in a public subnet, with a public IP and an Elastic IP if you want it to survive a stop/start.
+- One or more **private instances** in a private subnet, launched with the **same key pair** (or a key you can reach — more on that below).
+- Security groups wired like this:
 
-By default, Amazon EC2 instances running Linux use SSH key files for authentication (known as key pairs in AWS). When connecting from an Amazon EC2 instance in a public subnet (the bastion host) to an EC2 instance in a private subnet, the private key file is required. However, for security reasons, the private key files should never be stored on the bastion host. This is why it’s preferred to use agent forwarding to connect from the bastion host to other instances in your Amazon VPC.
+| Security group | Inbound rule |
+| --- | --- |
+| **Bastion** | SSH (22) from **your IP only** (`1.2.3.4/32`), not `0.0.0.0/0` |
+| **Private instance** | SSH (22) from the **bastion's security group**, not from the internet |
 
-[](https://www.adplugg.com/track/click/A48221584/60486/click?toi=21584&hn=digitalcloud.training&bu=%2Fssh-into-ec2-in-private-subnet%2F&rf=https%3A%2F%2Fwww.google.com%2F&zn=16420&pm=8397&ct=&next=)
+> **Lock the bastion down.** It's exposed to the internet, so restrict SSH to your own IP, keep it patched, and ideally turn it off when you're not using it. A wide-open bastion is just a slower way to get breached.
 
-## Let’s set up our AWS environment
+## 1. ProxyJump: the clean, modern way
 
-Before we can start connecting, we need to set the AWS environment up. If you don’t already have one, create a new instance that functions as a bastion host in a public subnet. You’ll then need an EC2 instance in a private subnet that you are going to connect to. Both instances should be launched from a Linux Amazon Machine Image (AMI).
+Modern OpenSSH (7.3+) has `-J`, which tells SSH to transparently tunnel through a jump host. Your laptop authenticates to the bastion **and** to the private instance; the bastion only forwards packets. Your private key never touches the bastion, and nothing is left behind on it.
 
-### Security group configuration
-
-+ The bastion host security group needs to allow inbound SSH from your client computer and outbound to the private EC2 instance security group.
-+ The private EC2 instance security group must allow inbound SSH from the bastion host security group.
-
-Finally, you’ll need to have access to your private key file, this will be a .pem file on Linux/Mac or a .ppk file if you’re using Putty with Windows (I’ll explain how to generate a ppk shortly).
-
-## 1. Using a Mac or Linux Client Computer
-
-### Configuring the SSH agent on a Mac
-
-Run the following command:
+One command:
 
 ```bash
-ssh-add -K myPrivateKey.pem
+ssh -J ec2-user@<bastion-public-ip> ec2-user@<private-instance-ip>
 ```
 
-You should see a result like this:
-![This](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/SSH-ADD-K-MAC.png)
+- `ec2-user` is the default login for **Amazon Linux**. Use `ubuntu` for Ubuntu AMIs, `admin` for Debian.
+- The private instance IP is its **private** address (for example `10.0.2.31`), reachable from the bastion.
 
-### Configuring the SSH agent on Linux
+### Make it permanent in ~/.ssh/config
+
+Typing that every time gets old. Put it in `~/.ssh/config` once:
+
+```sshconfig
+Host bastion
+    HostName 203.0.113.10          # bastion public IP / Elastic IP
+    User ec2-user
+    IdentityFile ~/.ssh/my-key.pem
+
+Host app
+    HostName 10.0.2.31             # private instance IP
+    User ec2-user
+    IdentityFile ~/.ssh/my-key.pem
+    ProxyJump bastion
+```
+
+Now this is all you type:
 
 ```bash
-ssh-add -L myPrivateKey.pem
+ssh app
 ```
 
-The output should be similar to above.
+`scp` and `rsync` go through the jump host too, so you can copy files straight to the private box:
 
-### Connect to the bastion host from Mac/Linux
-
-You can now ssh into the EC2 instance bastion host by issuing the following command:
-
-```shell
-ssh –A ec2-user@<bastion-IP-address or DNS-entry>
+```bash
+scp ./build.tar.gz app:/tmp/
 ```
 
-> **NOTE:** the ec2-user is used for the **Amazon Linux AMI**. If you’re using another AMI this could be different
+## 2. SSH agent forwarding: the classic way
 
-### Connect to the private instances from the bastion host
+Agent forwarding was the standard approach for years. Your local **ssh-agent** holds the key, and the `-A` flag lets the bastion "reach back" through your connection to authenticate onward — so, like ProxyJump, the key file itself never lands on the bastion.
 
-Now that you’ve used agent forwarding you can simply connect to any instance that is using the same key pair by simply issuing the following command:
+Add the key to your agent:
 
-```shell
-ssh ec2-user@<instance-IP-address or DNS-entry>
+```bash
+# macOS (stores the passphrase in the keychain)
+ssh-add --apple-use-keychain ~/.ssh/my-key.pem
+
+# Linux
+ssh-add ~/.ssh/my-key.pem
+
+# check it's loaded
+ssh-add -L
 ```
 
-### SSH into EC2 Instance from Windows
+Connect to the bastion **with forwarding on**, then hop to the private instance:
 
-In Windows, we can connect to Linux VPC instances using PuTTY. If you’re creating a new key pair you can choose to create a .ppk file in Amazon EC2:
-![Picture](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/Create-PPK-File-EC2.png)
-
-   1. If you’re using an existing .pem key pair you can convert it to a .ppk file using PuTTYgen.
-
-   2. In PuTTYgen, choose Conversions > Import Key and select your PEM-formatted private key.
-      Enter a passphrase and then click Save private key, as shown in the following image:
-
-![Picture](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/PuTTYgen.jpg)
-
-After you convert the private key, open Pageant, which runs as a Windows service.  To import the PuTTY-formatted key into Pageant, double-click the Pageant icon in the notification area and then click Add Key. When you select the .ppk file, you’re prompted to enter the passphrase you chose when you converted the key. After you add the key, close the Pageant Key List window.
-
-[]("https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/Pageant-Passphrase.jpg")
-
-When configuring the connections for SSH in PuTTY, check the Allow agent forwarding box and leave the Private key file for authentication field empty.
-
-[]('https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/Allow-Agent-Forwarding.jpg')
-
-With agent forwarding enabled in the PuTTY configuration, you can now connect from the bastion to any other instance in the VPC. You don’t need to have the SSH private key located on the bastion host. To connect to other instances, use the command:
-
-```shell
-ssh ec2-user@<instance-IP-address or DNS-entry>
+```bash
+ssh -A ec2-user@<bastion-public-ip>
+# now on the bastion:
+ssh ec2-user@10.0.2.31
 ```
 
-[](https://cdn-digicloud.pressidium.com/wp-content/uploads/2020/10/Authenticate-with-SSH-agent.jpg)
+> **The caveat:** while you're connected with `-A`, anyone with **root on the bastion** can use your forwarded agent to authenticate as you to other machines. On a bastion only you control that's a small risk; on a shared one it isn't. This is exactly why **ProxyJump is now preferred** — it gives you the same "no key on the bastion" benefit without exposing your agent. Reach for `-A` only when you specifically need the agent on the far side.
 
-That’s it! You should now be able to use the SSH protocol to connect securely to your EC2 Linux instances in private subnets via a bastion host without needing to copy your private key pair file into AWS.
+### Windows: PuTTY and Pageant
+
+On Windows you have two easy options:
+
+- **Just use OpenSSH.** Windows 10/11 ship with it, so the `ssh -J` and `~/.ssh/config` approach above works in PowerShell exactly as on Linux. This is the simplest path.
+- **PuTTY.** If you prefer PuTTY, convert your `.pem` to `.ppk` with **PuTTYgen** (*Conversions → Import key*, then *Save private key*), load the `.ppk` into **Pageant**, and in the PuTTY session tick **Connection → SSH → Auth → Allow agent forwarding**, leaving the key field empty. Then connect to the bastion and `ssh` onward.
+
+## 3. No bastion at all: SSM Session Manager
+
+The newest and arguably best option removes the bastion entirely. **AWS Systems Manager Session Manager** opens a shell to an instance through the AWS API — no public IP, no inbound SSH port, no key pair to manage, and every session is logged in CloudTrail.
+
+It works on a private instance if:
+
+- The **SSM Agent** is running (preinstalled on current Amazon Linux and Ubuntu AMIs).
+- The instance has an **IAM role** with the `AmazonSSMManagedInstanceCore` policy.
+- SSM can be reached, either through a **NAT gateway** or via **VPC endpoints** for `ssm`, `ssmmessages` and `ec2messages`.
+
+Then, from your laptop with the AWS CLI and the Session Manager plugin installed:
+
+```bash
+aws ssm start-session --target i-0abc123def4567890
+```
+
+You can even run normal `ssh` over SSM (no bastion, still key-based) by adding this to `~/.ssh/config`:
+
+```sshconfig
+Host i-* mi-*
+    ProxyCommand sh -c "aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p"
+```
+
+```bash
+ssh ec2-user@i-0abc123def4567890
+```
+
+> **When to pick which:** SSM is the cleanest for human access and audits, since there's no internet-facing door at all. A **bastion with ProxyJump** is still handy when you need plain SSH, port forwarding, or tooling that expects a real SSH host. Agent forwarding is the legacy fallback.
+
+## Quick comparison
+
+| Method | Key on bastion? | Needs a bastion? | Inbound SSH port open? |
+| --- | --- | --- | --- |
+| **ProxyJump (`-J`)** | No | Yes | Yes (bastion only) |
+| **Agent forwarding (`-A`)** | No | Yes | Yes (bastion only) |
+| **SSM Session Manager** | No key at all | No | No |
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| `Permission denied (publickey)` on the private host | Wrong user for the AMI, or the instance uses a different key than the bastion |
+| Connection to the bastion times out | Security group doesn't allow SSH from your current IP, or the bastion has no public IP |
+| Bastion works, private host times out | Private instance's security group doesn't allow SSH **from the bastion's security group** |
+| `aws ssm start-session` hangs | No IAM role on the instance, or SSM can't be reached (no NAT and no VPC endpoints) |
+
+## Summary
+
+- Keep real workloads in **private subnets** with no public IP.
+- For plain SSH, put a **hardened bastion** in a public subnet and reach past it with **`ssh -J`** — your key stays on your laptop.
+- **Agent forwarding** does the same job but can expose your agent on the bastion; prefer ProxyJump.
+- For the cleanest setup with no exposed port, use **SSM Session Manager** and skip the bastion altogether.

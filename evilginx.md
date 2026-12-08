@@ -1,219 +1,63 @@
 ---
 author: "Marcin M"
-title: "Evilginx"
+title: "AiTM Phishing Explained: How Evilginx Defeats 2FA"
 date: 2024-05-31T20:21:23+01:00
-description: "Sample article showcasing basic skills and knowledge and fundamental behaviours."
-aliases: ["Alias","alias"]
-draft: true
-categories: ["cat","categories"]
-tags: ["tags","tag"]
+lastmod: 2026-12-08T10:00:00+01:00
+description: "A defender's explanation of adversary-in-the-middle (AiTM) phishing and tools like Evilginx: how a reverse proxy steals session cookies and bypasses OTP two-factor auth — and why phishing-resistant MFA stops it."
+summary: "Understand the threat model behind Evilginx-style adversary-in-the-middle (AiTM) phishing: how a reverse proxy relays a real login to capture the password, the live OTP and the session cookie — and why FIDO2/passkeys defeat it. Written for defenders."
+aliases: []
+draft: false
+categories: ["Security", "Threats"]
+tags: ["phishing", "aitm", "mfa", "blue-team", "security"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/evilginx/cover.png"
+  alt: "AiTM phishing explained"
+  relative: false
 editPost:
-    URL: "https://github.com/Marcin13/posts/blob/master/Evilginx.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/evilginx.md"
 ---
-<p align="center">
-  <img alt="Evilginx2 Logo" src="https://raw.githubusercontent.com/kgretzky/evilginx2/master/media/img/evilginx2-logo-512.png" height="160" />
-  <p align="center">
-    <img alt="Evilginx2 Title" src="https://raw.githubusercontent.com/kgretzky/evilginx2/master/media/img/evilginx2-title-black-512.png" height="60" />
-  </p>
-</p>
 
-**evilginx2** is a man-in-the-middle attack framework used for phishing login credentials along with session cookies, which in turn allows to bypass 2-factor authentication protection.
+You've enabled two-factor authentication, so phishing can't hurt you — right? Unfortunately, a whole class of attacks called **adversary-in-the-middle (AiTM)** phishing is designed specifically to defeat the most common forms of 2FA. Tools like **[Evilginx](https://github.com/kgretzky/evilginx2)** (an open-source reverse-proxy framework used in *authorized* red-team engagements) demonstrate the technique. This post explains the threat model so you can **defend** against it — no attack recipe, just how it works and what stops it.
 
-This tool is a successor to [Evilginx](https://github.com/kgretzky/evilginx), released in 2017, which used a custom version of nginx HTTP server to provide man-in-the-middle functionality to act as a proxy between a browser and phished website.
-Present version is fully written in GO as a standalone application, which implements its own HTTP and DNS server, making it extremely easy to set up and use.
+> This article is deliberately **defensive**. It covers the mechanism and the countermeasures, not how to operate an attack. Evilginx's legitimate use is in sanctioned penetration tests with written permission; its operational setup is out of scope here.
 
-<p align="center">
-  <img alt="Screenshot" src="https://raw.githubusercontent.com/kgretzky/evilginx2/master/media/img/screen.png" height="320" />
-</p>
+## The problem with "2FA solves phishing"
 
-## Disclaimer
+Classic phishing steals your **password** via a fake login page. 2FA was supposed to make that useless: even with your password, the attacker lacks your second factor. AiTM phishing breaks that assumption by **not building a fake page at all** — it proxies the *real* one.
 
-I am very much aware that Evilginx can be used for nefarious purposes. This work is merely a demonstration of what adept attackers can do. It is the defender's responsibility to take such attacks into consideration and find ways to protect their users against this type of phishing attacks. Evilginx should be used only in legitimate penetration testing assignments with written permission from to-be-phished parties.
+## How adversary-in-the-middle works
 
-## Write-up
+![Diagram: a victim clicks a lookalike link to an attacker's reverse proxy, which relays the login to the real site and captures the password, the live OTP and the session cookie](https://marcinmitruk.link/img/evilginx/aitm-flow.png)
 
-If you want to learn more about this phishing technique, I've published extensive blog posts about **evilginx2** here:
+1. The victim clicks a link to a **lookalike domain** that sits in front of an attacker-controlled **reverse proxy**.
+2. The proxy **forwards every request to the real site** (Microsoft 365, Google, etc.) and streams the real responses back. The victim sees the genuine login — because it *is* genuine, just relayed.
+3. The victim types their **password** → the proxy records it and passes it on.
+4. The site prompts for the **OTP / push approval** → the victim provides it, and the proxy relays it **in real time**. The second factor is satisfied.
+5. The real site returns a **session cookie** proving the user is logged in → the proxy **captures that cookie**.
 
-[Evilginx 2.0 - Release](https://breakdev.org/evilginx-2-next-generation-of-phishing-2fa-tokens)
+With the stolen session cookie, the attacker imports it into their own browser and is logged in **as the victim — no password or 2FA prompt needed**, because the session is already authenticated.
 
-[Evilginx 2.1 - First Update](https://breakdev.org/evilginx-2-1-the-first-post-release-update/)
+## Why OTP and push 2FA fall short
 
-[Evilginx 2.2 - Jolly Winter Update](https://breakdev.org/evilginx-2-2-jolly-winter-update/)
+- **One-time codes (TOTP/SMS):** relayed live through the proxy. They're valid for ~30 seconds, which is plenty.
+- **Push "approve" prompts:** the victim approves what looks like their own login — because it is, just proxied.
+- The real prize isn't the code at all; it's the **session cookie** issued afterwards. Stealing an authenticated session sidesteps the whole login.
 
-[Evilginx 2.3 - Phisherman's Dream](https://breakdev.org/evilginx-2-3-phishermans-dream/)
+## What actually stops it
 
-[Evilginx 2.4 - Gone Phishing](https://breakdev.org/evilginx-2-4-gone-phishing/)
+The good news: this attack has a hard counter.
 
-## Video guide
+- **FIDO2 / WebAuthn / passkeys** — the decisive fix. These bind the authentication cryptographically to the **real domain's origin**. When the browser is talking to the attacker's lookalike domain, the check **fails** — the passkey simply won't produce a valid assertion for the wrong origin. The proxy can relay traffic, but it cannot relay a domain-bound credential.
+- **Phishing-resistant MFA in general** (hardware security keys, platform passkeys, certificate-based auth).
 
-Take a look at the fantastic videos made by Luke Turvey ([@TurvSec](https://twitter.com/TurvSec)), which fully explain how to get started using **evilginx2**.
+That's the headline. Everything else is defence-in-depth, which I cover in the companion post: [defending against AiTM phishing](/posts/evilginx-phishing-commands-tutorial/).
 
-[![How to phish for passwords and bypass 2FA - Luke Turvey](https://mrturvey.co.uk/wp-content/uploads/2020/12/Phishing-Bypass-2FA--1024x576.jpg)](https://mrturvey.co.uk/aiovg_videos/how-to-phish-for-passwords-and-bypass-2fa/)
-[![Creating custom phishlets for evilginx2 (2FA Bypass) - Luke Turvey](https://mrturvey.co.uk/wp-content/uploads/2020/12/Evilginx2-Phishlet-Creation-1024x576.jpg)](https://mrturvey.co.uk/aiovg_videos/creating-custom-phishlets-for-evilginx2-2fa-bypass/)
+## Summary
 
-## Phishlet Masters - Hall of Fame
-
-Please thank the following contributors for devoting their precious time to deliver us fresh phishlets! (in order of first contributions)
-
-[**@an0nud4y**](https://twitter.com/an0nud4y) - PayPal, TikTok, Coinbase, Airbnb
-
-[**@cust0msync**](https://twitter.com/cust0msync) - Amazon, Reddit
-
-[**@white_fi**](https://twitter.com/white_fi) - Twitter
-
-[**rvrsh3ll @424f424f**](https://twitter.com/424f424f) - Citrix
-
-[**audibleblink @4lex**](https://twitter.com/4lex) - GitHub
-
-[**@JamesCullum**](https://github.com/JamesCullum) - Office 365
-
-## Installation
-
-You can either use a [precompiled binary package](https://github.com/kgretzky/evilginx2/releases) for your architecture or you can compile **evilginx2** from source.
-
-You will need an external server where you'll host your **evilginx2** installation. I personally recommend Digital Ocean and if you follow my referral link, you will [get an extra $10 to spend on servers for free](https://m.do.co/c/50338abc7ffe).
-
-Evilginx runs very well on the most basic Debian 8 VPS.
-
-#### Installing from source
-
-In order to compile from source, make sure you have installed **GO** of version at least **1.14.0** (get it from [here](https://golang.org/doc/install)).
-
-When you have GO installed, type in the following:
-
-```
-sudo apt-get -y install git make
-git clone https://github.com/kgretzky/evilginx2.git
-cd evilginx2
-make
-```
-
-You can now either run **evilginx2** from local directory like:
-```
-sudo ./bin/evilginx -p ./phishlets/
-```
-or install it globally:
-```
-sudo make install
-sudo evilginx
-```
-
-Instructions above can also be used to update **evilginx2** to the latest version.
-
-#### Installing with Docker
-
-You can launch **evilginx2** from within Docker. First build the image:
-```
-docker build . -t evilginx2
-```
-
-Then you can run the container:
-```
-docker run -it -p 53:53/udp -p 80:80 -p 443:443 evilginx2
-```
-
-Phishlets are loaded within the container at `/app/phishlets`, which can be mounted as a volume for configuration.
-
-#### Installing from precompiled binary packages
-
-Grab the package you want from [here](https://github.com/kgretzky/evilginx2/releases) and drop it on your box. Then do:
-```
-tar zxvf evilginx-linux-amd64.tar.gz
-cd evilginx
-```
-
-If you want to do a system-wide install, use the install script with root privileges:
-```
-chmod 700 ./install.sh
-sudo ./install.sh
-sudo evilginx
-```
-or just launch **evilginx2** from the current directory (you will also need root privileges):
-```
-chmod 700 ./evilginx
-sudo ./evilginx
-```
-
-## Usage
-
-**IMPORTANT!** Make sure that there is no service listening on ports `TCP 443`, `TCP 80` and `UDP 53`. You may need to shutdown apache or nginx and any service used for resolving DNS that may be running. **evilginx2** will tell you on launch if it fails to open a listening socket on any of these ports.
-
-By default, **evilginx2** will look for phishlets in `./phishlets/` directory and later in `/usr/share/evilginx/phishlets/`. If you want to specify a custom path to load phishlets from, use the `-p <phishlets_dir_path>` parameter when launching the tool.
-
-By default, **evilginx2** will look for HTML temapltes in `./templates/` directory and later in `/usr/share/evilginx/templates/`. If you want to specify a custom path to load HTML templates from, use the `-t <templates_dir_path>` parameter when launching the tool.
-
-```
-Usage of ./evilginx:
-  -c string
-        Configuration directory path
-  -debug
-        Enable debug output
-  -developer
-        Enable developer mode (generates self-signed certificates for all hostnames)
-  -p string
-        Phishlets directory path
-  -t string
-        HTML templates directory path
-```
-
-You should see **evilginx2** logo with a prompt to enter commands. Type `help` or `help <command>` if you want to see available commands or more detailed information on them.
-
-## Getting started
-
-To get up and running, you need to first do some setting up.
-
-At this point I assume, you've already registered a domain (let's call it `yourdomain.com`) and you set up the nameservers (both `ns1` and `ns2`) in your domain provider's admin panel to point to your server's IP (e.g. 10.0.0.1):
-```
-ns1.yourdomain.com = 10.0.0.1
-ns2.yourdomain.com = 10.0.0.1
-```
-
-Set up your server's domain and IP using following commands:
-```
-config domain yourdomain.com
-config ip 10.0.0.1
-```
-
-Now you can set up the phishlet you want to use. For the sake of this short guide, we will use a LinkedIn phishlet. Set up the hostname for the phishlet (it must contain your domain obviously):
-```
-phishlets hostname linkedin my.phishing.hostname.yourdomain.com
-```
-
-And now you can `enable` the phishlet, which will initiate automatic retrieval of LetsEncrypt SSL/TLS certificates if none are locally found for the hostname you picked:
-```
-phishlets enable linkedin
-```
-
-Your phishing site is now live. Think of the URL, you want the victim to be redirected to on successful login and get the phishing URL like this (victim will be redirected to `https://www.google.com`):
-```
-lures create linkedin
-lures edit 0 redirect_url https://www.google.com
-lures get-url 0
-```
-
-Running phishlets will only respond to phishing links generating for specific lures, so any scanners who scan your main domain will be redirected to URL specified as `redirect_url` under `config`. If you want to hide your phishlet and make it not respond even to valid lure phishing URLs, use `phishlet hide/unhide <phishlet>` command.
-
-You can monitor captured credentials and session cookies with:
-```
-sessions
-```
-
-To get detailed information about the captured session, with the session cookie itself (it will be printed in JSON format at the bottom), select its session ID:
-```
-sessions <id>
-```
-
-The captured session cookie can be copied and imported into Chrome browser, using [EditThisCookie](https://chrome.google.com/webstore/detail/editthiscookie/fngmhnnpilhplaeedifhccceomclgfbg?hl=en) extension.
-
-**Important!** If you want **evilginx2** to continue running after you log out from your server, you should run it inside a `screen` or `tmux` session.
-
-## Support
-
-I DO NOT offer support for providing or creating phishlets. I will also NOT help you with creation of your own phishlets. There are many phishlets provided as examples, which you can use to create your own.
-
-## License
-
-**evilginx2** is made by Kuba Gretzky ([@mrgretzky](https://twitter.com/mrgretzky)) and it's released under GPL3 license.
+- **AiTM phishing proxies the real login site**, so the page is authentic and 2FA prompts look normal.
+- It captures the password, relays the **OTP live**, and steals the **session cookie** — then rides that cookie in, bypassing 2FA entirely.
+- **OTP and push are relayable; FIDO2/passkeys are not** — origin-bound credentials are the decisive defence.
+- For the full blue-team playbook, see [defending against AiTM phishing](/posts/evilginx-phishing-commands-tutorial/).

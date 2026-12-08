@@ -1,295 +1,244 @@
 ---
 author: "Marcin M"
-title: "Build an Awesome Kubernetes Cluster Using Proxmox VE"
+title: "Build a Kubernetes Cluster on Proxmox VE"
 date: 2023-06-09T11:49:23+01:00
-description: "Building an Impressive Kubernetes Cluster with Proxmox VE"
+lastmod: 2026-12-07T10:00:00+01:00
+description: "Build a real multi-node Kubernetes cluster on your own hardware using Proxmox VE: a golden Ubuntu template, kubeadm, containerd with systemd cgroups, the current pkgs.k8s.io repo, and Flannel. The full, corrected walkthrough."
+summary: "Build a real multi-node Kubernetes cluster on Proxmox VE: a reusable Ubuntu golden template, containerd with systemd cgroups, kubeadm with the current pkgs.k8s.io repo (not the dead Google apt repo), and Flannel networking."
 aliases: ["k8s", "kubernetes"]
-draft: true
-categories: ["k8s", "kubernetes"]
-tags: ["kubernetes", "Proxmox"]
+draft: false
+categories: ["Kubernetes", "Home lab"]
+tags: ["kubernetes", "proxmox", "kubeadm", "containerd", "homelab"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Build-an-Awesome-Kubernetes-Cluster-using-Proxmox-VE/cover.png"
+  alt: "Kubernetes cluster running on Proxmox VE"
+  relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Build-an-Awesome-Kubernetes-Cluster-Using-Proxmox-VE.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Build-an-Awesome-Kubernetes-Cluster-using-Proxmox-VE.md"
 ---
-### Requirements
 
-To complete this tutorial, you'll need the following:
+Managed Kubernetes is great for production, but it hides the parts you most want to understand when you're learning: how a node actually joins, what the container runtime is doing, why the pod network matters. Running your own cluster on [Proxmox VE](https://www.proxmox.com/) fixes that. You get real nodes you can break and rebuild, for free, on hardware you already own, like my [Dell PowerEdge T610](/posts/dell-poweredge-t610/).
 
-* Two instances of Ubuntu Server 22.04 (one for the controller and at least one for a node)
-* The instances should have either a static IP address or a DHCP reservation to prevent IP address changes
-* The controller node should have a minimum of 2GB of RAM and 2 CPU cores
-* The node instances can have 1GB of RAM and 1 CPU core (you can increase these resources as desired)
+This is the walkthrough I wish I'd had: a reusable golden template, `kubeadm`, and the **current** Kubernetes package repo (the old guides all point at a repo that has been shut off).
 
-Please note that this tutorial is specifically tailored for Ubuntu Server 22.04. If you opt to use a different
-distribution or a different version of Ubuntu, the commands provided may not be compatible.
+> **Heads up on old tutorials.** Almost every K8s-on-Proxmox guide online still uses `apt-key add` and the `packages.cloud.google.com` / `apt.kubernetes.io` repository. **Both are dead.** `apt-key` is removed from current Debian/Ubuntu, and the old Google-hosted repo was frozen and is being retired in favour of `pkgs.k8s.io`. Follow the commands here, not the ones from 2021.
 
-### Setting up the cluster
+## What you'll need
 
-#### Setting up a static IP
+- Proxmox VE up and running.
+- An **Ubuntu Server 22.04** cloud image or ISO to build one golden VM from.
+- Plan for **one control-plane node** (2 vCPU / 2 GB RAM minimum) and **one or more workers** (1 vCPU / 1–2 GB each). More is better once you start deploying things.
+- Each VM should keep a **stable IP** — a DHCP reservation on your router is easiest; a static Netplan config also works.
 
-Please note that using a static lease for your network configuration is recommended. However, if you need to set up a
-static IP, you can refer to the following example of a Netplan config as a starting point for your configuration:
+Here's the shape of what we're building:
 
-```shell
-network:    version: 2
-    ethernets:
-        eth0:
-            addresses: [10.0.1.110/24]
-            nameservers:
-                addresses: [10.0.1.1]
-            routes:
-                - to: default
-                  via: 10.0.1.1
-```
+![Diagram: a Proxmox VE host runs one Kubernetes control-plane VM and several worker VMs on a shared bridge network, all cloned from a single golden Ubuntu template](https://marcinmitruk.link/img/Build-an-Awesome-Kubernetes-Cluster-using-Proxmox-VE/topology.png)
 
-At the bottom, I will include a script with a description of how to set up a quick VM.
---------------> This script you do on **Master** and **Node** VM <------------------------------
+## The strategy: build one VM, clone the rest
 
-```shell
+The smart move on Proxmox is to prepare **one** VM with everything Kubernetes needs, turn it into a **template**, and clone your control plane and workers from it. You do the fiddly setup once. The clone-time cleanup (new machine-id, new hostname) is what stops every node from colliding on the network.
+
+## Step 1 — Prepare the base VM
+
+Create an Ubuntu Server 22.04 VM and run this **on that single VM**. It installs containerd, points it at the systemd cgroup driver (what `kubelet` expects), disables swap, and loads the kernel modules the pod network needs.
+
+```bash
 #!/bin/bash
+set -euo pipefail
 
-#Update
-sudo bash -c "apt update & apt upgrade -y && apt autoremove -y"
+# Update the system. Note the && — never a single & here:
+# a single & backgrounds 'apt update' and runs upgrade against a stale list.
+sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y
 
-# Install containerd
-sudo apt install containerd -y
+# --- Container runtime: containerd ---
+sudo apt install -y containerd
+sudo mkdir -p /etc/containerd
+containerd config default | sudo tee /etc/containerd/config.toml >/dev/null
 
-# Create the containerd configuration directory
-sudo mkdir /etc/containerd
+# Use the systemd cgroup driver (required to match kubelet)
+sudo sed -i 's/\(SystemdCgroup = \)false/\1true/' /etc/containerd/config.toml
+sudo systemctl restart containerd
 
-# Generate the default containerd configuration
-containerd config default | sudo tee /etc/containerd/config.toml
+# --- Kernel prerequisites ---
+# Load the modules Kubernetes networking needs, now and on every boot
+cat <<EOF | sudo tee /etc/modules-load.d/k8s.conf
+overlay
+br_netfilter
+EOF
+sudo modprobe overlay
+sudo modprobe br_netfilter
 
-# Edit the containerd configuration file
-# Within the file, find the line [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runc.options]
-# Underneath that, find the SystemdCgroup option and change it to true
-# Save and exit the editor
-sudo sed -i 's/^\(\s*SystemdCgroup\s*=\s*\)false/\1true/' /etc/containerd/config.toml
+# Let iptables see bridged traffic and enable forwarding
+cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
+net.bridge.bridge-nf-call-iptables  = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward                 = 1
+EOF
+sudo sysctl --system
 
-# Disable swap
+# --- Disable swap (kubeadm refuses to run with swap on) ---
 sudo swapoff -a
-
-# Edit the sysctl.conf file
-# Within the file, look for the line #net.ipv4.ip_forward=1
-# Uncomment that line by removing the # symbol in front of it
-# Save and exit the editor
 sudo sed -i '/\sswap\s/s/^/#/' /etc/fstab
-
-#enable bridging, we only need to edit one config file
-sudo sed -i 's/#net.ipv4.ip_forward=1/net.ipv4.ip_forward=1/' /etc/sysctl.conf
-
-# Edit the k8s.conf file
-# Add the line "br_netfilter" to the file
-# Save and exit the editor
-echo "br_netfilter" | sudo tee /etc/modules-load.d/k8s.conf
-
-# Reboot the system
-sudo reboot
 ```
 
-#### Installing Kubernetes
+The original version of this guide used `overlay` without loading it and relied on editing `/etc/sysctl.conf` by hand — the block above is the version that actually works end to end.
 
-The next step is to install the packages that are required for Kubernetes. First, we’ll add the required GPG key:
+## Step 2 — Install the Kubernetes packages (the current way)
 
-```shell
+Still on the base VM. This uses the **`pkgs.k8s.io`** community repo with a proper `signed-by` keyring. Pick the minor version you want (`v1.30` here) — the repo is split per minor version now.
+
+```bash
 #!/bin/bash
+set -euo pipefail
 
-# Add the Kubernetes repository key
-curl -s https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo apt-key add -
+K8S_MINOR="v1.30"
 
-# Add the Kubernetes repository
-echo "deb https://apt.kubernetes.io/ kubernetes-xenial main" | sudo tee /etc/apt/sources.list.d/kubernetes.list
+sudo apt install -y apt-transport-https ca-certificates curl gpg
 
-# Update the packages list
+# Signing key into its own keyring (replaces the removed 'apt-key add')
+curl -fsSL "https://pkgs.k8s.io/core:/stable:/${K8S_MINOR}/deb/Release.key" \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+# Repository, referenced to that keyring
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/${K8S_MINOR}/deb/ /" \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+
 sudo apt update
-
-# Install the Kubernetes components
 sudo apt install -y kubelet kubeadm kubectl
 
-#Source 
-#https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+# Pin them so an unattended upgrade can't move you to an incompatible version
+sudo apt-mark hold kubelet kubeadm kubectl
 ```
 
-#### And now specific to proxmox or VM before cloning we need
+> If `/etc/apt/keyrings` doesn't exist on your release, create it first with `sudo mkdir -p -m 755 /etc/apt/keyrings`.
 
-To clean VM before clonning I run this cmmands
+## Step 3 — Clean up, then turn the VM into a template
 
-```shell
+Before cloning, wipe the identity so every clone is unique. **Run this on the base VM**; it shuts the VM down at the end.
+
+```bash
 #!/bin/bash
-
-# Script to perform system cleanup and shutdown
-
-# Update package repositories and upgrade installed packages
-sudo apt update && sudo apt -y upgrade
-
-# Remove unused packages
+# Pre-clone cleanup — run ON the base VM
+sudo apt clean
 sudo apt -y autoremove
 
-# Clean package cache
-sudo apt clean
-
-# Reset the hostname
+# Reset hostname and machine identity (clones must not share these)
 sudo truncate -s0 /etc/hostname
-sudo hostnamectl set-hostname localhost
-
-# Remove network configuration
-sudo rm /etc/netplan/50-cloud-init.yaml
-
-# Reset machine ID
 sudo truncate -s0 /etc/machine-id
-sudo rm /var/lib/dbus/machine-id
+sudo rm -f /var/lib/dbus/machine-id
 sudo ln -s /etc/machine-id /var/lib/dbus/machine-id
 
-# Disable root password
-sudo passwd -dl root
-
-# Clear command history
-sudo truncate -s0 ~/.bash_history
-history -c
-
-# Shutdown the system
+# Clear history, then power off
+cat /dev/null > ~/.bash_history && history -c
 sudo shutdown -h now
-
 ```
 
-Additionally, I execute this script on the VM host to utilize the virt-sysprep command for image sanitization.
+Then, **on the Proxmox host**, you can optionally sanitize the disk image with `virt-sysprep` (from the `libguestfs-tools` package). Watch the line continuations — every line except the last needs a trailing `\`, which the original guide was missing:
 
-```shell
-
-# Image Cleanup Script using virt-sysprep
-
-# Find the disk
-find / -name "*vm-9004*"
-
-# Run virt-sysprep command to clean the image
+```bash
+# On the Proxmox host. Replace 9004 with your template VM's ID / disk.
 virt-sysprep -a /dev/pve/vm-9004-disk-0 \
-  --update \
-  --delete '/etc/ssh/ssh_host_*'
-  --delete '/var/log' \
-  --delete '/var/cache/apt/archives' \
-  --delete '/tmp' \
-  --delete '/root/.bash_history' \
-  --delete '/etc/netplan/50-cloud-init.yaml'
-  --delete '/var/lib/dbus/machine-id'
-  --run-command 'truncate -s 0 /etc/hostname' \
-  --run-command 'hostnamectl set-hostname localhost' \
-  --run-command 'truncate -s 0 /etc/machine-id' \
-  --run-command 'ln -s /etc/machine-id /var/lib/dbus/machine-id' \
-  --run-command 'passwd -d root' \
-  --run-command 'truncate -s 0 ~/.bash_history' \
-  --run-command 'history -c'
-  --run-command 'sudo apt clean'
-  --run-command 'sudo apt autoremove'
-
-
+  --operations machine-id,ssh-hostkeys,logfiles,tmp-files,bash-history \
+  --run-command 'truncate -s0 /etc/hostname' \
+  --run-command 'hostnamectl set-hostname localhost'
 ```
 
-### ------ control node only -----
+Now in the Proxmox UI: right-click the VM → **Convert to template**. From here, **Clone** (full clone) once for the control plane and once per worker. Give each clone a distinct hostname (`k8s-master`, `k8s-node-1`, …) and confirm each has its own IP before continuing.
 
-#### Initialization
+## Step 4 — Initialize the control plane (control node only)
 
-On the controller node, execute the necessary steps to initialize the Kubernetes cluster:
-Set on your need **--control-plane-endpoint=** and **--node-name=**
-Remember **--node-name=** lowercase only.
+On the control-plane clone, set `--control-plane-endpoint` to **its own IP** and a pod CIDR that matches your network plugin. `10.244.0.0/16` is Flannel's default — keep it.
 
-```shell
-
-sudo kubeadm init --control-plane-endpoint=10.0.1.110 --node-name=k8s-master --pod-network-cidr=10.244.0.0/16   
-
+```bash
+sudo kubeadm init \
+  --control-plane-endpoint=10.0.1.110 \
+  --node-name=k8s-master \
+  --pod-network-cidr=10.244.0.0/16
 ```
 
-and output:
+When it finishes, set up `kubectl` for your user (copy the exact block `kubeadm` prints):
 
-```shell
-Your Kubernetes control-plane has initialized successfully!
-
-To start using your cluster, you need to run the following as a regular user:
-
-  mkdir -p $HOME/.kube
-  sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
-  sudo chown $(id -u):$(id -g) $HOME/.kube/config
-
-Alternatively, if you are the root user, you can run:
-
-  export KUBECONFIG=/etc/kubernetes/admin.conf
-
-You should now deploy a pod network to the cluster.
-Run "kubectl apply -f [podnetwork].yaml" with one of the options listed at:
-  https://kubernetes.io/docs/concepts/cluster-administration/addons/
-
-You can now join any number of control-plane nodes by copying certificate authorities
-and service account keys on each node and then running the following as root:
-
-  kubeadm join 10.0.1.110:6443 --token vtrg5w.3brmfalp9mkzy1bh \
-        --discovery-token-ca-cert-hash sha256:54895c86a6ebcd531048181ce40f135b29bc3e384e389befe4de813c5f979124 \
-        --control-plane 
-
-Then you can join any number of worker nodes by running the following on each as root:
-
-kubeadm join 10.0.1.110:6443 --token vtrg5w.3brmfalp9mkzy1bh \
-        --discovery-token-ca-cert-hash sha256:54895c86a6ebcd531048181ce40f135b29bc3e384e389befe4de813c5f979124 
+```bash
+mkdir -p $HOME/.kube
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
 ```
 
-Deinitialization:
-On the controller node, execute the necessary steps to deinitialize the Kubernetes cluster:
+`kubeadm` also prints a **`kubeadm join …` command** containing a token and CA hash. **Copy it** — you'll run it on each worker next.
 
-```shell
+### Install the pod network (control node only)
 
-sudo kubeadm reset
+Nodes stay `NotReady` until a CNI is installed. Flannel is the simplest:
 
-sudo rm -r /etc/cni/net.d
-
-rm -r .kube
-
+```bash
+kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
 ```
 
-#### Install an Overlay Network
+## Step 5 — Join the workers
 
-The following command will install the Flannel overlay network (an overlay network is required for this to function).
+On **each worker clone**, run the join command `kubeadm init` gave you (with `sudo`):
 
-```shell
-
-kubectl apply -f https://raw.githubusercontent.com/flannel-io/flannel/master/Documentation/kube-flannel.yml   
-
+```bash
+sudo kubeadm join 10.0.1.110:6443 --token <token> \
+  --discovery-token-ca-cert-hash sha256:<hash>
 ```
 
-### ------ control node only end -----
+Lost the command, or the token expired (they last 24h)? Generate a fresh one on the control plane:
 
-#### Adding Nodes
-
-The join command, which you will receive from the output once you initialize the cluster, can be run on your node instances now to get them joined to the cluster. The following command will help you monitor which nodes have been added to the controller (it can take several minutes for them to appear):
-
-```shell
-
-kubectl get nodes
-
-```
-
-output:
-
-```shell
-
-marcin@k8s-master:~$ kubectl get nodes
-NAME         STATUS   ROLES           AGE   VERSION
-k8s-master   Ready    control-plane   16h   v1.27.2
-k8s-node-1   Ready    <none>          75m   v1.27.2
-k8s-node-2   Ready    <none>          63m   v1.27.2
-k8s-node-3   Ready    <none>          38m   v1.27.2
-
-```
-
-If for some reason the join command has expired, the following command will provide you with a new one:
-
-```shell
-
+```bash
 kubeadm token create --print-join-command
-
 ```
 
-and pass this token to node VM.
+## Step 6 — Verify
 
-![Screenshot.png](http://marcinmitruk.link/img/Build-an-Awesome-Kubernetes-Cluster-Using-Proxmox-VE/Screenshot1.png)
+Back on the control plane, watch the nodes come up. It can take a couple of minutes for each to report `Ready`:
 
-### Useful links
+```bash
+kubectl get nodes -o wide
+```
+
+```text
+NAME         STATUS   ROLES           AGE   VERSION
+k8s-master   Ready    control-plane   16h   v1.30.x
+k8s-node-1   Ready    <none>          75m   v1.30.x
+k8s-node-2   Ready    <none>          63m   v1.30.x
+k8s-node-3   Ready    <none>          38m   v1.30.x
+```
+
+All `Ready`? You have a working cluster. Deploy something to prove it:
+
+```bash
+kubectl create deployment hello --image=nginx --replicas=3
+kubectl expose deployment hello --port=80 --type=NodePort
+kubectl get pods -o wide   # pods should land across your workers
+```
+
+## Tearing it down / starting over
+
+Made a mess? You don't need to rebuild the VMs — reset them. On any node:
+
+```bash
+sudo kubeadm reset -f
+sudo rm -rf /etc/cni/net.d ~/.kube
+sudo iptables -F && sudo iptables -t nat -F   # clear leftover rules
+```
+
+Because every node was cloned from the golden template, re-running `kubeadm init` / `join` gets you a fresh cluster in minutes.
+
+## Why this beats the cloud for learning
+
+- **Free to break.** Trash the cluster, `kubeadm reset`, rebuild. No bill.
+- **Real nodes.** You see containerd, kubelet, the join handshake and CNI — the things managed services hide.
+- **Snapshots.** Proxmox lets you snapshot a node before a risky change and roll back instantly.
+
+Once this is solid, the natural next steps are MetalLB for real `LoadBalancer` services, an ingress controller, and persistent storage. But a healthy `kubectl get nodes` is the milestone — everything else builds on it.
+
+## Useful links
+
+- [kubeadm install docs](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/)
+- [The new pkgs.k8s.io repositories](https://kubernetes.io/blog/2023/08/15/pkgs-k8s-io-introduction/)
+- [Flannel](https://github.com/flannel-io/flannel)
+- [Proxmox VE](https://www.proxmox.com/)

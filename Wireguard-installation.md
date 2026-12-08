@@ -2,269 +2,369 @@
 author: "Marcin M"
 title: "WireGuard Installation"
 date: 2025-06-20T21:02:38+01:00
-description: "Step-by-step guide to installing and configuring WireGuard VPN on a clean Ubuntu server"
+lastmod: 2026-12-06T11:30:00+01:00
+description: "Set up a WireGuard VPN server on Ubuntu or Debian with one command, add devices by QR code, roll it out to several servers at once, and remove it cleanly when you're done. Includes the full manual setup."
+summary: "A WireGuard VPN server in one command: install, add devices by QR code, deploy to many servers, and uninstall cleanly. Plus the manual way, step by step."
 aliases: []
 draft: false
 categories: ["Networking", "VPN", "Linux"]
-tags: ["WireGuard", "Ubuntu", "VPN", "Security", "Networking"]
+tags: ["WireGuard", "Ubuntu", "Debian", "VPN", "Security", "Networking", "Bash"]
 ShowToc: true
-TocOpen: true
+TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Wireguard-installation/cover.png"
+  alt: "WireGuard in one command: install, add clients by QR code, uninstall"
+  relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Wireguard-Installation.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Wireguard-installation.md"
 ---
 
-# WireGuard Installation on a Clean Ubuntu Server
+WireGuard is a fast, modern VPN built into the Linux kernel. Setting it up by hand takes about fifteen minutes and a dozen commands. Doing it on five servers, or tearing it down again, gets old fast.
 
-This guide walks you through installing and configuring **WireGuard VPN** on a fresh **Ubuntu server**, step by step. It’s perfect for users hosting a VPS on providers like OVH, Hetzner, or DigitalOcean.
+This guide gives you both:
 
----
+- **[The fast way](#the-fast-way-one-command):** one script that installs the server, creates clients with QR codes, and removes everything again.
+- **[The manual way](#the-manual-way-step-by-step):** every step explained, so you know exactly what the script does.
 
-## ✅ Step 1: Update the Server and Install Packages
+> **TL;DR: three commands, from nothing to nothing**
+>
+> ```bash
+> curl -fsSL https://marcinmitruk.link/scripts/wg-install.sh | sudo bash   # 1. install
+> sudo wg-install add phone                                                # 2. add a device
+> sudo wg-install uninstall                                                # 3. remove it all
+> ```
+>
+> Then allow **UDP 51820** in your cloud provider's firewall.
+
+## How it fits together
+
+![Diagram: a laptop, a phone and a desktop each connect over UDP 51820 to a WireGuard server at 10.8.0.1, which forwards their traffic to the internet with NAT](https://marcinmitruk.link/img/Wireguard-installation/topology.png)
+
+Every device gets its own key pair and its own address in `10.8.0.0/24`. The server forwards their traffic to the internet and hides it behind its own public IP (NAT). Websites see the server's IP, not yours.
+
+## Requirements
+
+| | Needed |
+| --- | --- |
+| **OS** | Ubuntu 20.04 / 22.04 / 24.04, or Debian 11 / 12 |
+| **Access** | root or `sudo` over SSH |
+| **Network** | a public IPv4 address and inbound **UDP 51820** |
+| **Clients** | the [WireGuard app](https://www.wireguard.com/install/) for Windows, macOS, Android, iOS or Linux |
+
+> **Cloud firewall first.** Most providers block inbound traffic before it reaches the server. Allow **UDP 51820** in the AWS Security Group, the Hetzner / DigitalOcean firewall, or the Oracle Cloud Security List ([how to do that on Oracle](/posts/how-to-open-ports-80-and-443-on-an-oracle-cloud-instance/), just with UDP 51820 instead of TCP 80/443).
+
+## The fast way: one command
+
+### 1. Install the server
+
+SSH into a fresh server and run:
 
 ```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install wireguard iptables iptables-persistent net-tools -y
+curl -fsSL https://marcinmitruk.link/scripts/wg-install.sh | sudo bash
 ```
 
-## ✅ Step 2: Enable IP Forwarding
+About 30 seconds later you'll see a QR code and the config of your first client, `client1`, followed by:
 
-To allow the server to forward packets between interfaces, you need to enable IP forwarding. This is crucial for routing traffic through the VPN.
+```text
+WireGuard is running.
+  Server:   203.0.113.10:51820/udp
+  Configs:  /etc/wireguard/clients/
+
+  Add a client:   sudo wg-install add laptop
+  List clients:   sudo wg-install list
+  Remove all:     sudo wg-install uninstall
+```
+
+The installer does what the [manual steps](#the-manual-way-step-by-step) below do:
+
+1. installs `wireguard-tools`, `qrencode` and `iptables`
+2. detects the public IP and the internet-facing network interface
+3. enables IPv4 forwarding
+4. generates the server keys, readable by root only
+5. writes `/etc/wireguard/wg0.conf` with the NAT and firewall rules
+6. starts `wg-quick@wg0` and enables it on boot
+7. creates the first client and saves itself as the `wg-install` command
+
+> **Prefer to read before you run?** You should, with any `curl | bash`. Download it, read it, then run it:
+>
+> ```bash
+> curl -fsSLO https://marcinmitruk.link/scripts/wg-install.sh
+> less wg-install.sh
+> sudo bash wg-install.sh
+> ```
+
+#### Options
+
+Everything has a sensible default. To change something, set it before the command:
 
 ```bash
-echo 'net.ipv4.ip_forward=1' | sudo tee /etc/sysctl.d/99-wireguard.conf
-sudo sysctl --system
+curl -fsSL https://marcinmitruk.link/scripts/wg-install.sh \
+  | sudo WG_PORT=443 WG_DNS="9.9.9.9" WG_ENDPOINT=vpn.example.com bash
 ```
 
-verify that IP forwarding is enabled:
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `WG_PORT` | `51820` | UDP port the server listens on |
+| `WG_ENDPOINT` | detected public IP | IP or hostname clients connect to |
+| `WG_DNS` | `1.1.1.1, 1.0.0.1` | DNS servers the clients use |
+| `WG_SUBNET` | `10.8.0` | VPN subnet (`/24`) |
+| `WG_CLIENT` | `client1` | name of the first client |
+
+### 2. Add your devices
 
 ```bash
-sysctl net.ipv4.ip_forward
+sudo wg-install add phone       # new client + QR code
+sudo wg-install add laptop
+sudo wg-install list            # who exists, who is connected
+sudo wg-install show phone      # print the config / QR again
+sudo wg-install remove laptop   # revoke a lost or old device
 ```
 
-expected output:
+```text
+CLIENT               VPN IP          LAST HANDSHAKE
+client1              10.8.0.2        12s ago
+phone                10.8.0.3        3s ago
+laptop               10.8.0.4        never
+```
 
-```sh
+Adding or removing a client applies straight away. Devices that are already connected stay connected.
+
+### 3. Connect a client
+
+- **Android / iOS:** open the WireGuard app → **+** → **Scan from QR code**, and scan the code in your terminal.
+- **Windows / macOS:** copy the config to your computer and use **Import tunnel(s) from file**:
+
+  ```bash
+  ssh you@server 'sudo cat /etc/wireguard/clients/laptop.conf' > laptop.conf
+  ```
+
+- **Linux:**
+
+  ```bash
+  sudo apt install -y wireguard-tools
+  sudo cp laptop.conf /etc/wireguard/wg0.conf
+  sudo wg-quick up wg0
+  ```
+
+**Check it works:** visit [ipleak.net](https://ipleak.net/). It should show the server's IP and no IPv6 address of yours.
+
+## Roll out to several servers
+
+The installer never asks questions, so you can run it over SSH on as many servers as you like. Each server gets its own keys and its own `client1`.
+
+```bash
+#!/usr/bin/env bash
+# deploy-wg.sh: install WireGuard on every host and download the client configs
+HOSTS="vpn-fra vpn-lon vpn-nyc"          # SSH hosts from ~/.ssh/config, or user@ip
+
+for h in $HOSTS; do
+  echo "=== $h ==="
+  ssh "$h" 'curl -fsSL https://marcinmitruk.link/scripts/wg-install.sh | sudo bash' >/dev/null
+  ssh "$h" 'sudo cat /etc/wireguard/clients/client1.conf' > "wg-$h.conf"
+  echo "saved wg-$h.conf"
+done
+```
+
+```text
+=== vpn-fra ===
+saved wg-vpn-fra.conf
+=== vpn-lon ===
+saved wg-vpn-lon.conf
+=== vpn-nyc ===
+saved wg-vpn-nyc.conf
+```
+
+Import the `wg-*.conf` files into the WireGuard app and switch between locations with one click. For a dozen hosts or more, run the same command with Ansible:
+
+```bash
+ansible vpn -b -m shell -a 'curl -fsSL https://marcinmitruk.link/scripts/wg-install.sh | bash'
+```
+
+## Remove it again
+
+Don't need it anymore? One command takes the server back to how it was:
+
+```bash
+sudo wg-install uninstall
+```
+
+```text
+Remove WireGuard, the server keys and ALL client configs? [y/N] y
+==> Stopping wg-quick@wg0
+==> Removing configuration and keys
+==> Removing packages
+==> Done. The server is back to its pre-WireGuard state.
+```
+
+It stops the tunnel, deletes `/etc/wireguard` (all keys and client configs), removes the firewall and NAT rules and the IP-forwarding setting, and uninstalls the packages. Forwarding itself stays on until the next reboot, so Docker or anything else that needs it keeps working. Every client config stops working.
+
+On many servers at once, skip the prompt with `WG_YES=1`:
+
+```bash
+for h in vpn-fra vpn-lon vpn-nyc; do ssh "$h" 'sudo WG_YES=1 wg-install uninstall'; done
+```
+
+If the server only existed for the VPN, delete the VPS in your provider's panel instead. That's the cleanest uninstall of all, and it stops the billing.
+
+![The whole lifecycle in three commands: install with curl, add devices with wg-install add, destroy with wg-install uninstall](https://marcinmitruk.link/img/Wireguard-installation/lifecycle.png)
+
+## The manual way, step by step
+
+This is what the script does, written out for learning, for debugging, or if you'd rather not run a script. The examples use Ubuntu and run as root (`sudo -i`).
+
+### Step 1: Install the packages
+
+```bash
+apt update && apt install -y wireguard-tools qrencode iptables
+```
+
+The WireGuard kernel module is built into every Ubuntu and Debian kernel since 5.6. Only the userspace tools need to be installed.
+
+### Step 2: Enable IP forwarding
+
+The server has to pass packets between `wg0` and the internet:
+
+```bash
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-wireguard.conf
+sysctl -p /etc/sysctl.d/99-wireguard.conf
+```
+
+```text
 net.ipv4.ip_forward = 1
 ```
 
-## ✅ Step 3: Generate WireGuard Keys
+### Step 3: Generate the keys
 
 ```bash
 cd /etc/wireguard
-sudo umask 077
-wg genkey | tee server_private.key | wg pubkey > server_public.key
+umask 077                                   # new files readable by root only
+wg genkey | tee server.key | wg pubkey > server.pub
+wg genkey | tee client1.key | wg pubkey > client1.pub
+wg genpsk > client1.psk                     # optional extra layer: preshared key
 ```
 
-## ✅ Step 4: Configure WireGuard Server
+Every device needs its **own** key pair. The private key never leaves the device it belongs to. Only public keys are exchanged.
 
-Create the WireGuard configuration file for the server:
+### Step 4: Find your network interface
 
 ```bash
-sudo nano /etc/wireguard/wg0.conf
+ip -4 route get 1.1.1.1 | grep -oP 'dev \K\S+'
 ```
 
-Add the following configuration, replacing `YOUR_SERVER_PUBLIC_KEY` and `YOUR_CLIENT_PUBLIC_KEY` with the actual keys generated in the previous step:
+That's usually `eth0`, `ens3` or `enp1s0`. Use it in place of `eth0` below.
+
+### Step 5: Write the server config
+
+```bash
+nano /etc/wireguard/wg0.conf
+```
 
 ```ini
-# ============================
-# WireGuard Server Configuration (wg0)
-# ============================
-
 [Interface]
-# This is the internal VPN IP address of the server.
-# It's part of a private subnet (10.0.0.0/24). The server uses 10.0.0.1.
-Address = 10.0.0.1/24
-
-# This is the UDP port the server listens on.
-# Clients will connect to this port.
+Address    = 10.8.0.1/24          # the server's address inside the VPN
 ListenPort = 51820
+PrivateKey = <contents of server.key>
 
-# The server's private key.
-# Generate with: wg genkey
-# NEVER share this key — it's private!
-# The format of the PublicKey = pr1vatekey1234567890abcde
-PrivateKey = <server_private_key>
-
-# ============================
-# NAT + Routing Rules (PostUp)
-# ============================
-
-# Enable NAT and routing when the interface comes up.
-# Must be a single line — no backslashes!
-PostUp = iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ens3 -j MASQUERADE
-PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ens3 -j MASQUERADE
-# This tells WireGuard to overwrite this config file with any live changes made via `wg` command.
-# If you modify peers or settings on-the-fly, they'll be saved here on shutdown.
-SaveConfig = true
-
-# ============================
-# First Peer (Client Device)
-# ============================
+# Firewall + NAT when the tunnel comes up, cleaned up when it goes down.
+# -I inserts at the top, so it also works on images with a final REJECT rule (Oracle Cloud).
+PostUp   = iptables -I INPUT -p udp --dport 51820 -j ACCEPT; iptables -I FORWARD -i %i -j ACCEPT; iptables -I FORWARD -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE
+PostDown = iptables -D INPUT -p udp --dport 51820 -j ACCEPT; iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE
 
 [Peer]
-# The public key of the client.
-# This is how the server verifies the client's identity.
-# The client generated it from their private key using: wg pubkey
-# The format of the PublicKey = 6ubkey1234567890abcde
-PublicKey = <client_public_key>
-# The IP address this client will use inside the VPN.
-# /32 is a CIDR mask meaning: ONLY 10.0.0.2 — no range.
-# This ensures the server sends traffic meant only for 10.0.0.2 to this peer.
-# ┌────────────┬──────────────────────────────────┐
-# │ CIDR Mask  │ Meaning                          │
-# ├────────────┼──────────────────────────────────┤
-# │ /32        │ Single IP (e.g. 10.0.0.2)        │
-# │ /24        │ 256 IPs (10.0.0.0–10.0.0.255)    │
-# │ /0         │ All IPs (0.0.0.0–255.255.255.255)│
-# └────────────┴──────────────────────────────────┘
-AllowedIPs = 10.0.0.2/32
-
+# client1
+PublicKey    = <contents of client1.pub>
+PresharedKey = <contents of client1.psk>
+AllowedIPs   = 10.8.0.2/32        # exactly one address for this client
 ```
 
-Replace `<server_private_key>` with the content of `server_private.key` and `<client_public_key>` with the content of `client_public.key`.
+`AllowedIPs = 10.8.0.2/32` on the server means "packets for 10.8.0.2 go to this peer, and this peer may only send from 10.8.0.2". `/32` is a single address, `/24` is 256 addresses, and `/0` is everything.
 
-Make sure to replace `ens3` with your actual network interface name if it's different. You can find your interface name using the command:
+> **Why no `SaveConfig = true`?** With it enabled, WireGuard overwrites `wg0.conf` when the interface stops, and any edit you made to the file in the meantime is lost. Keep the file as the single source of truth instead.
+
+### Step 6: Start the server
 
 ```bash
-ip route get 1.1.1.1
+systemctl enable --now wg-quick@wg0
+wg show
 ```
 
-## ✅ Step 5: Start and Enable WireGuard
+```text
+interface: wg0
+  public key: Czww65CpCTwMOmIdAV2+8d90H2IdXV3fr8TtJEvG9Wk=
+  listening port: 51820
 
-```bash
-sudo systemctl enable wg-quick@wg0
-sudo systemctl start wg-quick@wg0
-sudo systemctl status wg-quick@wg0
+peer: V/0ucdJqMnziMPbz37tqe4gRi9Oz3z65qeK0ScctY0Q=
+  allowed ips: 10.8.0.2/32
 ```
 
-## ✅ Step 6: Configure the Client
+### Step 7: Write the client config
 
-Windows Client Configuration Example
-
-```bash
+```ini
 [Interface]
-PrivateKey = <client_private_key>
-Address = 10.0.0.2/24
-DNS = 1.1.1.1
+PrivateKey = <contents of client1.key>
+Address    = 10.8.0.2/32
+DNS        = 1.1.1.1, 1.0.0.1
 
 [Peer]
-PublicKey = <server_public_key>
-Endpoint = <your-server-ip>:51820
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 25
+PublicKey           = <contents of server.pub>
+PresharedKey        = <contents of client1.psk>
+Endpoint            = <server-public-ip>:51820
+AllowedIPs          = 0.0.0.0/0, ::/0     # send ALL traffic through the VPN
+PersistentKeepalive = 25                  # keeps the tunnel alive behind NAT
 ```
 
-Replace `<client_private_key>` with the content of `client_private.key`, `<server_public_key>` with the content of `server_public.key`, and `<your-server-ip>` with your server's public IP address.
-
-For Linux clients, you can use the same configuration format in a file named `wg0.conf` and place it in `/etc/wireguard/`.
-
-## ✅ Step 7: Start the Client
-
-For Linux clients, you can start the WireGuard interface with:
+Save it as `client1.conf` and import it into the WireGuard app, or show it as a QR code for your phone:
 
 ```bash
-sudo wg-quick up wg0
+qrencode -t ansiutf8 < client1.conf
 ```
 
-For Windows clients, use the WireGuard application to import the configuration file and activate the tunnel.
+> **Why `::/0` if the server has no IPv6?** Without it, your device keeps sending IPv6 traffic **outside** the tunnel, and sites like ipleak.net show your real IPv6 address. With `::/0`, IPv6 goes into the tunnel and stops there, so nothing leaks. Your browser falls back to IPv4.
 
-## ✅ Step 8: Verify the Connection
+### Step 8: Test
 
-On the server, check the status of the WireGuard interface:
+On the client, after connecting:
 
 ```bash
-sudo wg show
+ping -c 3 10.8.0.1            # the server through the tunnel
+curl -4 https://ifconfig.me   # should print the SERVER's IP
 ```
 
-You should see the client connected with its public key and allowed IPs.
-
-## ✅ Step 9: Test the VPN Connection
-
-On the client, you can test the VPN connection by pinging the server's WireGuard IP:
+On the server:
 
 ```bash
-ping <server_ip>
+wg show wg0 latest-handshakes # a recent timestamp = connected
 ```
-
-If you receive replies, the VPN is working correctly.
-
-## ✅ Step 10: Configure Firewall Rules (Optional)
-
-If you have a firewall enabled (like UFW), you need to allow the WireGuard port (51820) and enable forwarding:
-
-```bash
-sudo ufw allow 51820/udp
-sudo ufw enable 
-sudo ufw status
-```
-
-## ✅ Step 11: Save iptables Rules (Optional)
-
-If you want to make sure your iptables rules persist after a reboot, you can save them using `iptables-persistent`.
-Make sure `ens3` is your actual network interface name. You can find your interface name using the command: ` ip route get`.
-The following commands should be already executed in the `/etc/wireguard/wg0.conf` file under `PostUp` and `PostDown` sections, but you can also run them manually to ensure they are applied:
-
-```bash
-sudo iptables -A FORWARD -i wg0 -j ACCEPT
-sudo iptables -A FORWARD -o wg0 -j ACCEPT
-sudo iptables -t nat -A POSTROUTING -o ens3 -j MASQUERADE
-sudo netfilter-persistent save
-```
-
-## ✅ Step 12: Reboot and Test
-
-Finally, reboot your server to ensure everything starts correctly:
-
-```bash
-sudo reboot
-```
-
-After the reboot, check the status of the WireGuard service again:
-
-```bash
-sudo systemctl status wg-quick@wg0
-```
-
-You should see that the service is active and running.
-
-## Conclusion
-
-Congratulations! You have successfully installed and configured WireGuard VPN on your Ubuntu server. You can now securely connect to your server from your client devices.
-From my experience, the ` ipv6 ` not to show up when you check my IP under the running WireGuard. On the websites like `https://ipleak.net/` or `https://www.iplocation.net/`.
-
-
-## Additional Resources
-
-For more information on WireGuard, you can refer to the official documentation:
-[WireGuard Documentation](https://www.wireguard.com/)
 
 ## Troubleshooting
 
-If you encounter any issues, check the following:
+| Symptom | Likely cause and fix |
+| --- | --- |
+| No handshake at all | UDP 51820 is blocked in the **cloud firewall**, or `Endpoint` has the wrong IP |
+| Handshake OK, but no internet | Forwarding is off (`sysctl net.ipv4.ip_forward`), or the wrong interface is in `MASQUERADE` |
+| Works until a reboot | The service isn't enabled: `systemctl enable wg-quick@wg0` |
+| Websites load, names don't | `DNS =` is missing from the client config |
+| Your IPv6 shows on ipleak.net | Add `::/0` to the client's `AllowedIPs` |
+| `RTNETLINK answers: Operation not supported` | The VPS uses OpenVZ/LXC without WireGuard support. Use a KVM VPS |
 
-- Ensure that the WireGuard service is running on both the server and client.
-- Verify that the IP addresses and keys in the configuration files are correct.
-- Check the firewall settings to ensure that the WireGuard port is open.
-- Look at the logs for any error messages:
+Logs:
 
 ```bash
-sudo journalctl -u wg-quick@wg0
-
+journalctl -u wg-quick@wg0 -e
 ```
 
-## Additional Notes
+> **About ufw:** you don't need it for WireGuard. The `PostUp` rules open the port themselves. If you already use ufw, they still work, because they're inserted above ufw's rules. On **Oracle Cloud** don't enable ufw at all: it conflicts with Oracle's own iptables rules.
 
-- Make sure to keep your private keys secure and never share them.
-- Consider using a dynamic DNS service if your server's IP address changes frequently.
-- For enhanced security, consider setting up a firewall and fail2ban to protect against unauthorized access attempts.
+## Security notes
 
-## Troubleshooting Tips
+- **Private keys stay private.** `/etc/wireguard` is root-only (`chmod 700`). Never paste a `.key` file or a client config into a chat or a ticket.
+- **One key pair per device.** Then you can revoke a lost phone (`wg-install remove phone`) without touching the others.
+- **Keep the server patched:** `apt update && apt upgrade`, or turn on `unattended-upgrades`.
+- **SSH is still the front door.** Use key-only login and consider `fail2ban`.
 
-If you encounter issues with the WireGuard connection, here are some troubleshooting tips:
+## Further reading
 
-## Thanks for reading
-
-If you found this guide helpful, please consider sharing it with others who might benefit from it. Your feedback is also appreciated, so feel free to leave comments or suggestions.
-If you have any questions or need further assistance, feel free to reach out. Happy tunneling! 🚀
-
+- [WireGuard: official site and whitepaper](https://www.wireguard.com/)
+- [`wg(8)`](https://man7.org/linux/man-pages/man8/wg.8.html) and [`wg-quick(8)`](https://man7.org/linux/man-pages/man8/wg-quick.8.html) man pages
+- [The installer script](/scripts/wg-install.sh): about 300 lines of plain Bash

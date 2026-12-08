@@ -1,98 +1,128 @@
 ---
 author: "Marcin M"
-title: "Using Route 53 Routing Policies"
+title: "AWS Route 53 Routing Policies, with a Latency Example"
 date: 2022-07-30T17:55:02+01:00
-description: "Sample article showcasing Using Route 53 Routing Policies"
-aliases: ["AWS","DNS"]
-draft: true
-categories: ['AWS','DNS Caching and Performance Optimization']
-tags: ['AWS']
+lastmod: 2026-12-07T10:00:00+01:00
+description: "What each Route 53 routing policy does — simple, weighted, latency, failover, geolocation — and a hands-on latency-based example that sends every visitor to the closest of two AWS regions."
+summary: "A tour of Route 53 routing policies (simple, weighted, latency, failover, geolocation) plus a hands-on latency-based setup that routes each visitor to the nearest of two regions, with health checks."
+aliases: ["AWS", "DNS"]
+draft: false
+categories: ["AWS", "DNS"]
+tags: ["aws", "route53", "dns", "latency"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Using-Route-53-Routing-Policies/cover.png"
+  alt: "AWS Route 53 latency-based routing across two regions"
+  relative: false
 editPost:
-    URL: "https://github.com/Marcin13/posts/blob/master/Using-Route-53-Routing-Policies.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Using-Route-53-Routing-Policies.md"
 ---
-## We will create Route 53 Routing policies base on latency.
-### Where there is no red arrow or description, leave the default value.
 
-> #### First we need to create two web servers with sample web code in to different region.
-To do this exercise, we need running to servers
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_1.png)
-***
+Route 53 is AWS's DNS service, but it's far more than a name-to-IP lookup. Its **routing policies** let one DNS name answer *differently* depending on who's asking, how healthy your servers are, or where they are in the world. Pick the right policy and a single record can make your app faster and more resilient for free.
 
-> #### Use sample user data code to create it.
-Copy code and run as user data when launch servers
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_2.png)
-***
+This guide tours the policies, then walks through a **latency-based** setup that sends every visitor to the closest of two regions.
 
-> #### Copy and past code 
-To use this code you have to use AWS Amazon Linux ISO!
+## The routing policies at a glance
+
+| Policy | What it does | Reach for it when… |
+| --- | --- | --- |
+| **Simple** | One record, one (set of) value(s). Plain DNS. | You have a single endpoint |
+| **Weighted** | Splits traffic by percentages you set | A/B tests, canary releases, gradual migrations |
+| **Latency** | Answers with the region lowest-latency to the user | You run in multiple regions and want speed |
+| **Failover** | Primary, with a standby used only if the primary is unhealthy | Active/passive high availability |
+| **Geolocation** | Routes by the user's continent/country | Compliance, language, or geo-licensing |
+| **Geoproximity** | Routes by geographic distance, with a bias "knob" | Fine-grained geographic control |
+| **Multivalue** | Returns several healthy records at once | Simple client-side load spreading |
+
+All of the policies except *simple* can be paired with **health checks**, so an unhealthy endpoint is quietly dropped from the answers.
+
+## A latency-based example
+
+We'll point one name, `app.example.com`, at web servers in **two regions** and let Route 53 send each visitor to the nearer one.
+
+![Diagram: users in Europe and the US query one Route 53 record; latency routing sends the European user to eu-west-3 and the US user to us-east-1](https://marcinmitruk.link/img/Using-Route-53-Routing-Policies/latency-routing.png)
+
+### 1. Launch a web server in each region
+
+Launch one EC2 instance in **each** region (e.g. `eu-west-3` Paris and `us-east-1` N. Virginia), each with a page that identifies itself so you can prove the routing works. Use this as **user data** (Amazon Linux 2023):
+
 ```bash
-
 #!/bin/bash
-yum update -y
-yum install -y httpd
-systemctl start httpd
-systemctl enable httpd
-INTERFACE=$(curl -s http://169.254.169.254/latest/meta-data/network/interfaces/macs/)
-SUBNETID=$(curl -s http://169.254.169.254/latest/meta-data/network/interfaces/macs/${INTERFACE}/subnet-id)
-echo '<center><h1>This instance is in the subnet wih ID: SUBNETID </h1></center>' > /var/www/html/index.txt
-sed "s/SUBNETID/$SUBNETID/" /var/www/html/index.txt > /var/www/html/index.html
+dnf update -y
+dnf install -y httpd
+systemctl enable --now httpd
 
+TOKEN=$(curl -sX PUT "http://169.254.169.254/latest/api/token" \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" \
+  http://169.254.169.254/latest/meta-data/placement/region)
+
+echo "<center><h1>Served from region: ${REGION}</h1></center>" \
+  > /var/www/html/index.html
 ```
 
+> Like the Auto Scaling example, this uses `dnf` and **IMDSv2** (the token call). The old token-less metadata requests return `401` on current AMIs. Give each instance a security group that allows **HTTP (80)**.
 
+### 2. You need a hosted zone (a domain)
 
-> #### And which one will show the instance location.
+Latency records resolve a real DNS name, so you need a registered domain with a **hosted zone** in Route 53. If you don't have one, [register a domain in Route 53](/posts/register-domain-with-route-53/) first — it creates the hosted zone for you automatically.
 
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_3.png)
-***
+### 3. Create two latency records — same name
 
-> #### Go to Route 53, hosted zone.
+In your hosted zone, **Create record**, twice, both with the name `app` and type **A**:
 
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_4.png)
-***
+| Setting | Record 1 | Record 2 |
+| --- | --- | --- |
+| Record name | `app.example.com` | `app.example.com` |
+| Type | A | A |
+| Value | Paris instance's public IP | Virginia instance's public IP |
+| Routing policy | **Latency** | **Latency** |
+| Region | `eu-west-3` | `us-east-1` |
+| Record ID | `paris` | `virginia` |
 
-> #### At this point you have to have domain
-We need a registered domain to use
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_5.png)
-***
+The key is that **both records share the same name** but each is tagged with the region its server lives in. Route 53 uses that region tag to measure latency and answer each query with the closest one.
 
-> #### Create record
-the record must be A record
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_6.png)
-***
+With the AWS CLI, each record is a change batch like this (repeat for the second region):
 
-> #### it hast to be A record
+```bash
+aws route53 change-resource-record-sets --hosted-zone-id Z123456 \
+  --change-batch '{
+    "Changes":[{
+      "Action":"CREATE",
+      "ResourceRecordSet":{
+        "Name":"app.example.com","Type":"A",
+        "SetIdentifier":"paris","Region":"eu-west-3",
+        "TTL":60,"ResourceRecords":[{"Value":"13.38.0.0"}]
+      }
+    }]
+  }'
+```
 
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_7.png)
-***
+### 4. Test it
 
-> #### Routing policy overview, and create record
+From a machine in Europe and one in the US (or two cloud shells in different regions), query the name:
 
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_8.png)
-***
+```bash
+dig app.example.com +short
+curl app.example.com
+```
 
-> #### Create second record for another web
-We do exactly the same steps as with first record
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_9.png)
-***
+The European client should land on the Paris server, the US client on Virginia — each page prints the region that served it. You can also watch it resolve from locations worldwide with an online "global DNS" checker.
 
-> #### Check if it is working
-Check if it is working use web browser and proxy servers
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_10.png)
-***
+### 5. Add health checks (recommended)
 
-> #### you can enable health check
-optional you can enable health check
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_11.png)
-***
+Attach a Route 53 **health check** to each record (an HTTP check against port 80). If the Paris server fails its check, Route 53 stops handing out its IP and sends *everyone* to Virginia until it recovers — latency routing with an automatic failover safety net.
 
-> #### Clean up your A records
-Clean up yours records
-![Screenshot.png](http://marcinmitruk.link/img/Using-Route-53-Routing-Policies/Screenshot_12.png)
-***
+## Clean up
 
+DNS records and running instances both cost money (and the records keep resolving to servers you're paying for). When you're done, delete the two A records, terminate both EC2 instances, and remove the health checks.
 
-### Useful links
+## Summary
+
+- Route 53 **routing policies** turn one DNS name into a traffic-steering tool.
+- **Latency** routing sends each visitor to the lowest-latency region — great for multi-region apps.
+- Create **one record per region, same name**, each tagged with its region.
+- Add **health checks** so an unhealthy region drops out automatically.
+- Tidy up records, instances and health checks afterwards to avoid charges.

@@ -1,140 +1,129 @@
 ---
 author: "Marcin M"
-title: "How to Install OpenVPN on Ubuntu 22.04"
+title: "Install OpenVPN on Any Ubuntu VPS (the Fast Way)"
 date: 2024-06-07T21:26:00+01:00
-description: "Sample article showcasing basic skills. "
-aliases: []
-draft: true
-categories: []
-tags: []
+lastmod: 2026-12-08T10:00:00+01:00
+description: "The quickest way to stand up a personal OpenVPN server on any Ubuntu 22.04 VPS using Nyr's road-warrior installer — a few prompts and you're done. Works on any provider, not just AWS."
+summary: "Stand up a personal OpenVPN server on any Ubuntu 22.04 VPS with Nyr's road-warrior installer — one script, a few prompts, a ready .ovpn file. Provider-agnostic; see the AWS-specific guide if you're on EC2."
+aliases: ["openvpn-ubuntu-22.04-generic"]
+draft: false
+categories: ["Networking", "VPN"]
+tags: ["openvpn", "ubuntu", "vpn", "vps"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/How-to-Install-OpenVPN-on-Ubuntu-22.04/cover.png"
+  alt: "Install OpenVPN on any Ubuntu VPS"
+  relative: false
 editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/How-to-Install-OpenVPN-on-Ubuntu-22.04.md"
 ---
-### Prerequisites
 
-    An Ubuntu server 22.04
-    SSH root access or regular user with root privileges
+Sometimes you just want a personal VPN on whatever Ubuntu box you have — a cheap VPS, a home server, a droplet — without any provider-specific steps. This is the fastest route: **[Nyr's road-warrior installer](https://github.com/Nyr/openvpn-install)**, a single script that asks a few questions and hands you a ready-to-use client file.
 
-#### Step 1. Log in to the Server
+> **On AWS EC2?** Use my dedicated guide instead — it covers the Elastic IP and the **security-group** rule that EC2 needs: [Install OpenVPN on Ubuntu 22.04 on AWS EC2](/posts/how-to-install-openvpn-on-ubuntu-22.04-aws_cloud/). This page is the provider-agnostic version using a different (equally good) installer.
 
-First, log in to your Ubuntu 22.04 VPS through SSH as the root user:
+## Prerequisites
 
-```bash 
-ssh root@IP_Address -p Port_number
-```
+- An **Ubuntu 22.04** server with a **public IP** (or a hostname that resolves to it).
+- Root or a sudo user.
+- If your provider has an **external firewall** (security group, cloud firewall), be ready to open the VPN port there too — the script handles the *host* firewall, but not your provider's.
 
-Replace root with a user that has sudo privileges, and IP_Address and Port_number with your server’s IP address and SSH port number.
-
-Verify you are on Ubuntu 22.04:
-
-```bash 
-lsb_release -a 
-```
-
-Expected output:
-
-
-    No LSB modules are available.
-    Distributor ID: Ubuntu
-    Description: Ubuntu 22.04.1 LTS
-    Release: 22.04
-    Codename: jammy
-
-#### Step 2. Update the System
-
-Ensure all packages are up-to-date:
+## Step 1 — Connect and update
 
 ```bash
-sudo bash -c "apt update & apt upgrade -y && apt autoremove -y"
+ssh user@your-server-ip
+sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y
 ```
-#### Step 3. Install OpenVPN Server
 
-Download the OpenVPN installation script from GitHub:
+> Use `&&`, not a single `&`. A lone `&` backgrounds `apt update` and runs the upgrade against a stale package list — a classic copy-paste bug from older guides.
 
-```bash 
+## Step 2 — Download and run the installer
+
+```bash
 cd /opt
-```
-```shell
 wget https://raw.githubusercontent.com/Nyr/openvpn-install/master/openvpn-install.sh -O openvpn-install.sh
-```
-
-Make the script executable and run it:
-
-```bash 
 chmod +x openvpn-install.sh
-```
-```shell
-./openvpn-install.sh
+sudo ./openvpn-install.sh
 ```
 
-During the installation, you will be prompted with several questions:
+The script detects your setup and asks a short series of questions. Sensible answers:
 
-    Welcome to this OpenVPN road warrior installer!
-    
-    This server is behind NAT. What is the public IPv4 address or hostname?
-    Public IPv4 address / hostname [you.ip.add.res]:
+| Prompt | Answer | Why |
+| --- | --- | --- |
+| Public IPv4 address / hostname | your server's **public IP** | It's auto-detected; confirm it. Behind NAT, enter the public one |
+| Protocol | **UDP** | Faster; use TCP only if UDP is blocked |
+| Port | `1194` (default) | Remember it — you may need to open it in a cloud firewall |
+| DNS server | **Cloudflare** or **Quad9** | A reliable resolver instead of leaking to the host's |
+| First client name | e.g. `laptop` | One profile per device |
 
-Choose the protocol (UDP is recommended):
+Then it installs OpenVPN, builds the certificates, configures the host firewall, and finishes:
 
-     Which protocol should OpenVPN use?
+```text
+Finished!
+The client configuration is available in: /root/laptop.ovpn
+New clients can be added by running this script again.
+```
 
-     1) UDP (recommended)
-     2) TCP
-        Protocol [1]: 1
+## Step 3 — Open the port in any external firewall
 
-Select the port (default is 1194):
+The script opens the port on the **server's own** firewall, but a cloud VPS often has a **separate** firewall in the provider's console (AWS security group, Oracle security list, DigitalOcean cloud firewall, etc.). If so, add an inbound rule for your protocol/port — **UDP 1194** by default — or the VPN silently won't connect. (New to this? See [opening ports on Oracle Cloud](/posts/cant-access-oracle-cloud-always-free-compute-http-port-80/) for the same idea.)
 
-     What port should OpenVPN listen to?
-        Port [1194]:
+## Step 4 — Check the service
 
-Choose a DNS server:
+```bash
+sudo systemctl status openvpn-server@server
+```
 
-     Select a DNS server for the clients:
-     1) Current system resolvers
-     2) Google
-     1) 1.1.1.1
-     2) OpenDNS
-     3) Quad9
-     4) AdGuard
-        DNS server [1]:
+You want `active (running)`. Useful commands:
 
-Enter a name for the first client:
+```bash
+sudo systemctl restart openvpn-server@server
+sudo journalctl -u openvpn-server@server -f
+```
 
-     Enter a name for the first client:
-        Name [client]: userone
+## Step 5 — Connect from your device
 
-Start the installation:
+Copy the generated `.ovpn` to your machine and import it into an OpenVPN client:
 
-     Press any key to continue...
+```bash
+scp user@your-server-ip:/root/laptop.ovpn .
+```
 
-The script will install the OpenVPN server, generate a certificate, create the VPN user specified, and configure the firewall. The OpenVPN configuration file can be found at /etc/openvpn/server/server.conf.
+- **Windows / macOS:** [OpenVPN Connect](https://openvpn.net/client/) → *Import Profile → File*.
+- **Linux:** `sudo openvpn --config laptop.ovpn`, or import into NetworkManager.
+- **iOS / Android:** the OpenVPN Connect app.
 
-    Finished!
+Confirm your traffic is tunnelled — your public IP should now be the server's:
 
-    The client configuration is available in: /root/client.ovpn
-    New clients can be added by running this script again.
+```bash
+curl -s https://ifconfig.me
+```
 
-You can check the OpenVPN service status with:
+## Adding and removing clients
 
+Re-run the script any time; it detects the existing install and offers a menu to **add a client**, **revoke** one (do this the moment a device is lost), or **uninstall** OpenVPN entirely:
 
-    systemctl status openvpn-server@server.service
+```bash
+sudo ./openvpn-install.sh
+```
 
-This summarizes the process of setting up OpenVPN on an Ubuntu 22.04 server using a bash script.
+Generate one profile per device so you can revoke them independently.
 
+## Nyr vs angristan — which installer?
 
+Both are excellent; they just trade off differently:
 
+- **Nyr** (this guide) — minimal and fast, fewest prompts. Great for a quick personal VPN.
+- **angristan** (used in the [AWS guide](/posts/how-to-install-openvpn-on-ubuntu-22.04-aws_cloud/)) — more configurable (cipher choices, compression, extra DNS options).
 
+Pick Nyr when you want *done in a minute*; pick angristan when you want to fine-tune.
 
+## Summary
 
-![Screenshot.png](http://marcinmitruk.link/img/How-to-Install-OpenVPN-on-Ubuntu-22.04/Screenshot1.png)
-
-
-
-
-
-
-### Useful links:
-
+- **Nyr's script** is the fastest way to a personal OpenVPN server on any Ubuntu VPS.
+- Use `&&` when updating; answer **UDP / 1194 / a good DNS resolver**.
+- Open the port in any **external/cloud firewall** too — the script only does the host firewall.
+- One `.ovpn` **per device**; re-run the script to add or revoke clients.
+- On EC2 specifically, follow the [AWS-tailored guide](/posts/how-to-install-openvpn-on-ubuntu-22.04-aws_cloud/).

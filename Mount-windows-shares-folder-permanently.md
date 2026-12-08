@@ -1,83 +1,130 @@
 ---
 author: "Marcin M"
-title: "Mount Windows Shares Folder Permanently"
+title: "Permanently Mount a Windows (CIFS/SMB) Share on Linux"
 date: 2022-07-12T17:34:02+01:00
-description: "This document describes how to mount **CIFS** shares permanently."
-aliases: ["cifs","sharing folders"]
-draft: true
-categories: ["cifs","sharing folders"]
-tags: ["cifs","sharing folders"]
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Auto-mount a Windows or Samba (CIFS/SMB) share on Linux at every boot via /etc/fstab — the right way, with credentials kept in a root-only file instead of in plain text in fstab."
+summary: "Mount a Windows/Samba CIFS share permanently on Linux through /etc/fstab, keeping the username and password in a root-only credentials file (not world-readable in fstab), with nofail and _netdev so a missing share never blocks boot."
+aliases: ["cifs", "sharing folders"]
+draft: false
+categories: ["Linux", "Networking"]
+tags: ["cifs", "smb", "samba", "fstab", "linux"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Mount-windows-shares-folder-permanently/cover.png"
+  alt: "Permanently mount a Windows CIFS share on Linux"
+  relative: false
 editPost:
- URL: "https://github.com/Marcin13/posts/blob/master/Mount-windows-shares-folder-permanently.md"
+  URL: "https://github.com/Marcin13/posts/blob/master/Mount-windows-shares-folder-permanently.md"
 ---
-This document describes how to mount **CIFS** shares permanently.
-The shares might be hosted on a **Windows** computer/server, or on a **Linux/UNIX** server running Samba.
 
-<!--more-->
-### Prerequisites
+Mounting a **Windows or Samba share** on Linux so it reappears automatically after every reboot is an `/etc/fstab` job. The common guides get the *mechanics* right but the *security* wrong: they put the share's username and password straight into `/etc/fstab`, which is **world-readable**. Here's the version that keeps your credentials in a root-only file instead.
 
-_We're assuming that:_
-+ Network connections have been configured properly.
-+ Share username on Windows computer is YourWinUser.
-+ Share password on Windows computer is YouUserPass.
-+ The Windows computer's name is servername (this can be either an IP address or an assigned name).
-+ The name of the share is sharename.
-+ You want to mount the share in /media/windowsshare.
+## Assumptions
 
-### CIFS installation
-We run  update and upgrade to make sure our repo is up to date
-``` cmd
-sudo apt-get update && sudo apt-get upgrade
+For the examples:
+
+- The share host is `nas` (an IP or name) and the share is `sharename` → `//nas/sharename`.
+- You want it mounted at `/media/windowsshare`.
+- Your Windows/Samba login is `WINUSER` with password `WINPASS`.
+
+## 1. Install cifs-utils
+
+You need `cifs-utils` to mount SMB/CIFS shares:
+
+```bash
+sudo apt update && sudo apt install -y cifs-utils
 ```
-you’ll need the cifs-utils package in order to mount SMB shares. Just type the following command at the terminal:
-``` cmd
-sudo apt-get install cifs-utils
+
+(Note the `&&` — run update and install as a chain, not with a single `&`.)
+
+## 2. Create the mount point
+
+One directory per share:
+
+```bash
+sudo mkdir -p /media/windowsshare
 ```
-***
- >>### Create a share folder in Windows system
-> Create in your system folder which one you want to share with Linux via CIFS
-***
-![Screenshot.png](http://marcinmitruk.link/img/Mount-windows-shares-folder-permanently/Screenshot_1.png)
-![Screenshot.png](http://marcinmitruk.link/img/Mount-windows-shares-folder-permanently/Screenshot_2.png)
-### Mounting unprotected (guest) network folders
 
-First, let's create the mount directory. You will need a separate directory for each mount.
-```cmd
-sudo mkdir /media/windowsshare
+## 3. Store credentials in a root-only file
+
+This is the key difference. Put the login in a file **only root can read**, not in fstab:
+
+```bash
+sudo tee /etc/cifs-credentials-nas >/dev/null <<'EOF'
+username=WINUSER
+password=WINPASS
+domain=WORKGROUP
+EOF
+
+sudo chmod 600 /etc/cifs-credentials-nas
+sudo chown root:root /etc/cifs-credentials-nas
 ```
-Then edit your /etc/fstab file (with root privileges)
 
-```cmd
-sudo nano -l /etc/fstab
+`chmod 600` means no other user on the system can read your password — unlike credentials sitting in `/etc/fstab`.
+
+## 4. Add the fstab entry
+
+Edit fstab:
+
+```bash
+sudo nano /etc/fstab
 ```
-to add this line:
 
-```cmd
-//servername/sharename /media/windowsshare cifs username=YourWinUser,password=YouUserPass,iocharset=utf8  0  0
+Add one line (all on one line):
+
+```text
+//nas/sharename  /media/windowsshare  cifs  credentials=/etc/cifs-credentials-nas,uid=1000,gid=1000,iocharset=utf8,vers=3.0,_netdev,nofail,x-systemd.automount  0  0
 ```
-Where:
-+ **iocharset=utf8** allows access to file with names in non-English languages. This doesn't work with shares of devices like the Buffalo Tera Station, or Windows machines that export their shares using ISO8895-15.
-+ If there is any **space in the server path**, you need to replace it by \040, for example //servername/My\040Documents
-  After you add the entry to /etc/fstab type:
 
-### My working entry
-```cmd
-##my entry
-//MARCIN-PC/Users/marcin/ansible /home/marcin/ansible cifs username=msusername,password=mspassword,gid=marcin,uid=1000,iocharset=utf8,  0  0
-``` 
-AND DO NOT FORGER TO MONT EVRY TIME YOU RESTART I THINK
+What each option does:
 
-```cmd
+| Option | Why |
+| --- | --- |
+| `credentials=…` | Reads the login from the root-only file |
+| `uid=1000,gid=1000` | Makes the mounted files owned by your user (check yours with `id`) |
+| `vers=3.0` | Use SMB 3 — modern, secure. Avoid SMB1 |
+| `iocharset=utf8` | Correct handling of non-ASCII filenames |
+| `_netdev` | Wait for the network before mounting — essential for a network share |
+| `nofail` | **Don't block boot** if the share is unavailable |
+| `x-systemd.automount` | Mount lazily on first access — faster, more resilient |
+
+**Spaces in the path?** Replace each space with `\040`, e.g. `//nas/My\040Documents`.
+
+> **Why `nofail` matters:** without it, if the NAS is off when the machine boots, the boot can hang or drop to an emergency shell. `nofail` + `x-systemd.automount` means a missing share is simply skipped until it's reachable.
+
+## 5. Mount it
+
+Reload systemd's view of fstab, then mount everything:
+
+```bash
+sudo systemctl daemon-reload
 sudo mount -a
 ```
-This will (re)mount all entries listed in /etc/fstab.
 
+Verify:
 
-https://wiki.ubuntu.com/MountWindowsSharesPermanently
+```bash
+df -h /media/windowsshare
+ls /media/windowsshare
+```
 
-http://manpages.ubuntu.com/manpages/jammy/en/man8/mount.cifs.8.html
+From now on the share mounts automatically on every boot (or on first access, with `x-systemd.automount`).
 
-https://stackoverflow.com/questions/61554465/cannot-run-docker-from-network-mounted-directory
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| `mount error(13): Permission denied` | Wrong username/password/domain in the credentials file |
+| `mount error(112): Host is down` | Wrong `vers=` — try `vers=2.1` or `vers=1.0` for very old hosts |
+| `Permission denied` on the files after mount | Wrong `uid`/`gid` — set them to your user (`id -u`, `id -g`) |
+| Boot hangs waiting for the share | `nofail` (and ideally `_netdev`) missing from the fstab line |
+
+## Summary
+
+- Install **cifs-utils**, create a mount point, add an **fstab** entry.
+- **Never** put the password in fstab — use a `chmod 600` **credentials file**.
+- Add `vers=3.0`, `_netdev`, **`nofail`** and `x-systemd.automount` for a secure, boot-safe mount.
+- `sudo mount -a` to mount now; it's automatic from here on.

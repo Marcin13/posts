@@ -1,43 +1,64 @@
 ---
 author: "Marcin M"
-title: "Automating Ubuntu Server Restarts: Never Wait for Manual Commands Again"
+title: "Schedule an Automatic Reboot with a systemd Timer"
 date: 2023-07-06T18:32:43+01:00
-description: "Learn how to automate the process of restarting your Ubuntu server, eliminating the need for manual commands. Keep your server running smoothly and optimized without any downtime or manual intervention."
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Automate a recurring server reboot on Ubuntu using a native systemd timer and service — the clean, modern alternative to a cron @reboot hack. With the honest caveat about when you shouldn't."
+summary: "Schedule a recurring reboot on Ubuntu with a native systemd timer + oneshot service (cleaner than cron). Includes the correct unit files, verification with list-timers, and the honest caveat that scheduled reboots are usually a band-aid."
 aliases: ["ubuntu", "server"]
-draft: true
-categories: ["ubuntu"]
-tags: ["restart"]
+draft: false
+categories: ["Linux", "systemd"]
+tags: ["ubuntu", "systemd", "timer", "reboot"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Restart-ubuntu-server/cover.png"
+  alt: "Schedule a reboot with a systemd timer"
+  relative: false
 editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Restart-ubuntu-server.md"
 ---
-There comes a time when your server requires regular restarts, and it can be a hassle to do it manually every time. However, there is a way to automate this process and make your life easier. Enter Systemd, a powerful init system that provides a convenient solution.
 
-With Systemd, you can create a service unit that defines the desired behavior for your server restarts. By configuring a few settings, you can schedule automatic restarts at specific intervals, ensuring your server stays fresh and optimized without any manual intervention.
+Sometimes you want a server to reboot on a schedule — to pick up a new kernel, clear out a memory-leaking app as a stopgap, or satisfy a maintenance-window policy. On a modern Ubuntu box the clean way to do this is a **systemd timer** paired with a **oneshot service**, not a `cron @reboot` hack.
 
-To set it up, you'll utilize Systemd's timer functionality. By creating a timer unit and linking it to your service unit, you can define the schedule for the server restarts. Whether it's daily, weekly, or any other interval, Systemd has you covered.
+> **An honest caveat first.** A recurring reboot is usually a *band-aid*, not a fix. If an app leaks memory, fix the app or add a `systemd` restart policy. If it's kernel updates you're after, `unattended-upgrades` + `needrestart` handle that more surgically. Use a scheduled reboot when you genuinely want the whole machine cycled on a timetable — and keep reading for how to do it properly.
 
-Once everything is configured, Systemd takes care of the rest. It will handle the automatic restarts according to your defined schedule, allowing you to focus on more important tasks without worrying about server maintenance.
+## How it fits together
 
-So, say goodbye to manual restarts and embrace the automation provided by Systemd. Let me show you how to set it up and enjoy the benefits of a smoothly running server."
+Two small unit files:
 
-I hope this captures the essence of your message in a more professional and engaging manner
+- A **service** (`reboot.service`) — a oneshot that just runs `systemctl reboot`.
+- A **timer** (`reboot.timer`) — says *when* to trigger that service.
 
-Lets start.
+The timer is the thing you enable; the service is only ever triggered *by* the timer, so you never enable or start the service directly.
 
-##### 1. Create a new systemd timer unit file using the following command:
+## 1. Create the service unit
 
-```shell
+```bash
+sudo nano /etc/systemd/system/reboot.service
+```
+
+```ini
+[Unit]
+Description=Scheduled reboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl reboot
+```
+
+> Note: there's **no `[Install]` section**. This service is launched by the timer, so it doesn't need to be enabled on its own. (The old version of this guide added `WantedBy=default.target` and enabled the service — which would be wrong here.)
+
+## 2. Create the timer unit
+
+```bash
 sudo nano /etc/systemd/system/reboot.timer
 ```
 
-#####  2. In the editor, add the following lines:
-
-```text
+```ini
 [Unit]
-Description=Reboot System
+Description=Reboot the system on a schedule
 
 [Timer]
 OnCalendar=*-*-* 06:00:00
@@ -45,69 +66,58 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
-
 ```
 
-##### 3. Save the file and exit the editor.
-##### 4. Create the reboot.service unit file by running the following command:
+- `OnCalendar=*-*-* 06:00:00` — every day at **06:00**. Change the pattern for a different cadence (e.g. `Sun *-*-* 06:00:00` for weekly on Sunday).
+- `Persistent=true` — if the machine was off at the trigger time, run it at next boot so a missed window isn't skipped forever.
 
-```bash
-sudo nano /etc/systemd/system/reboot.service
-```
-
-##### 5. Add the following content to the file:
-
-```text
-[Unit]
-Description=Reboot Service
-
-[Service]
-Type=oneshot
-ExecStart=/sbin/reboot
-
-[Install]
-WantedBy=default.target
-
-```
-
-##### 6. Save the file and exit the editor.
-
-##### 7. Enable the timer unit by running the following command:
+## 3. Enable the timer
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable reboot.timer
-sudo systemctl start reboot.timer
-sudo systemctl status reboot.timer
-sudo systemctl status reboot.service
-
-```
-##### 8. Summary:
-```yaml
-user@server:~$ sudo systemctl status reboot.service
-● reboot.service - Reboot Service
-     Loaded: loaded (/etc/systemd/system/reboot.service; disabled; vendor preset: enabled)
-     Active: inactive (dead)
-TriggeredBy: ● reboot.timer
-user@server:~$ sudo systemctl status reboot.timer
-● reboot.timer - Reboot System
-     Loaded: loaded (/etc/systemd/system/reboot.timer; enabled; vendor preset: enabled)
-     Active: active (waiting) since Thu 2023-07-06 17:54:11 UTC; 1min 42s ago
-    Trigger: Fri 2023-07-07 06:00:00 UTC; 12h left
-   Triggers: ● reboot.service
-
-Jul 06 17:54:11 larablogger.com systemd[1]: Started Reboot System.
-user@server:~$ 
+sudo systemctl enable --now reboot.timer
 ```
 
-The reboot.timer is enabled, and it is currently active and waiting for the trigger time to initiate the reboot.
-The reboot.service is loaded and inactive because it is triggered by the reboot.timer and will be activated at the specified trigger time.
-In your case, the reboot.timer is set to trigger the reboot.service on the next occurrence of Fri 2023-07-07 06:00:00 UTC, which is 12 hours away from the current time.
+## 4. Verify
 
-Therefore, based on the status output, everything seems to be working correctly. The server will automatically reboot at the specified trigger time, and the reboot.service will be activated by the reboot.timer.
+Check the timer is active and see the next trigger:
 
-You can check the status again closer to the trigger time to see if the reboot.service becomes active and if the server restarts as expected.
+```bash
+systemctl status reboot.timer
+systemctl list-timers reboot.timer
+```
 
-![Screenshot.png](http://marcinmitruk.link/img/Restart-Ubuntu-Server/Screenshot1.png)
+```text
+NEXT                        LEFT     UNIT          ACTIVATES
+Fri 2026-12-12 06:00:00 UTC 12h left reboot.timer  reboot.service
+```
 
-### Useful links:
+The **timer** shows `active (waiting)`; the **service** shows `inactive (dead)` until the timer fires it — that's exactly right, not an error.
+
+## Test without waiting
+
+To confirm the service actually reboots (it will reboot the machine — only do this when that's safe):
+
+```bash
+sudo systemctl start reboot.service
+```
+
+To validate your `OnCalendar` expression without rebooting anything:
+
+```bash
+systemd-analyze calendar "*-*-* 06:00:00"
+```
+
+## Turn it off
+
+```bash
+sudo systemctl disable --now reboot.timer
+```
+
+## Summary
+
+- Use a **timer + oneshot service**; enable the **timer**, never the service.
+- The service needs **no `[Install]`** section — the timer triggers it.
+- `OnCalendar` sets the schedule; `Persistent=true` catches missed windows.
+- Verify with `systemctl list-timers`; validate expressions with `systemd-analyze calendar`.
+- And remember: a scheduled reboot is a blunt instrument — reach for it only when cycling the whole box is really what you want.

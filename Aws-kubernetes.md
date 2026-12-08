@@ -1,197 +1,209 @@
 ---
 author: "Marcin M"
-title: "Deploying PrestaShop with NGINX and SSL on AWS EKS"
-subtitle: "A step-by-step guide using Kubernetes, Helm, and cert-manager"
+title: "Deploy PrestaShop on AWS EKS with NGINX Ingress and TLS"
 date: 2024-09-26T17:11:56+01:00
-description: "Learn how to deploy PrestaShop on AWS EKS using NGINX Ingress, cert-manager for SSL, and best practices for cost-effective, production-ready setups."
-aliases: ['PrestaShop']
-draft: true
-categories: ['nginx', 'kubernetes', 'aws']
-tags: ['prestashop', 'nginx', 'helm', 'cert-manager', 'eks', 'kubernetes', 'docker']
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Deploy PrestaShop on an AWS EKS cluster the production way: Helm, the NGINX Ingress controller behind a single load balancer, and automatic HTTPS from cert-manager and Let's Encrypt — with the cost traps called out."
+summary: "Deploy PrestaShop on AWS EKS using Helm, NGINX Ingress behind one load balancer, and cert-manager + Let's Encrypt for automatic TLS. Includes the staging-first certificate tip and the per-service LoadBalancer cost trap."
+aliases: ["PrestaShop", "/posts/prestashop-with-nginx/"]
+draft: false
+categories: ["AWS", "Kubernetes"]
+tags: ["prestashop", "eks", "nginx", "helm", "cert-manager", "kubernetes"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Aws-kubernetes/cover.png"
+  alt: "PrestaShop on AWS EKS with NGINX Ingress and TLS"
+  relative: false
 editPost:
-  URL: "https://github.com/Marcin13/posts/blob/master/Prestashop-with-nginx.md"
-  Text: "Suggest changes to this post"
+  URL: "https://github.com/Marcin13/posts/blob/master/Aws-kubernetes.md"
 ---
 
-![Screenshot.png](http://marcinmitruk.link/img/Prestashop-with-nginx/01.webp)
+Running a shop like **PrestaShop** on **AWS EKS** is a great way to learn production Kubernetes: you get a real load balancer, real DNS, and real TLS. The pieces fit together like this — one load balancer, the NGINX Ingress controller routing to your apps, and cert-manager issuing certificates automatically:
+
+![Diagram: a visitor hits one AWS load balancer, which forwards to the NGINX Ingress controller on EKS, which routes to the PrestaShop + MySQL pods; cert-manager supplies TLS](https://marcinmitruk.link/img/Aws-kubernetes/architecture.png)
+
+> **Cost warning first.** EKS, a load balancer and the EC2 nodes all bill by the hour. This is a *learning* / production-shaped setup, not a free one — tear it down when you're done (last section). And read the per-service load-balancer trap below; it's the classic way to accidentally run up a bill.
+
+## Prerequisites
+
+- An **EKS cluster** already created (via `eksctl`, Terraform or the console) and `kubectl` + `helm` + the `aws` CLI installed and configured.
+- A **domain** you control, so cert-manager can validate it for TLS.
+
+## Step 1 — Point kubectl at the cluster
+
+```bash
+aws eks update-kubeconfig --region eu-central-1 --name my-eks
+aws sts get-caller-identity   # confirm you're the expected IAM principal
+kubectl get nodes             # confirm the nodes are Ready
+```
+
+## Step 2 — Install cert-manager (for automatic TLS)
 
+cert-manager watches your Ingress resources and obtains/renews certificates automatically. Install it with Helm:
 
-# This is a file that contains cmd I run in the terminal
-## The purpose of this file is to deploy PrestaShop on AWS EKS using NGINX Ingress, cert-manager and best practices for cost-effective, production-ready setups.
-
-Update kubeconfig
-
-
-    aws eks update-kubeconfig --region eu-central-1 --name myr-eks
-
-
-Aws get user, to check if the user is the one we expect
-
-
-    aws iam get-user
-
-
-Verify Configuration, to check if the configuration is correct
-
-
-    kubectl get nodes
-
-
-Add & update Helm Repo, jetstack is the repo for cert-manager
-
-
-    helm repo add jetstack https://charts.jetstack.io && helm repo update
-
-Install cert-manager, with **-f** we can pass custom values
-
-
-    helm install cert-manager jetstack/cert-manager --namespace cert-manager --create-namespace  -f oc-cert-manager-values.yaml
-
-
-Expected output for cluster-issuers
-
-
-    NAME: cert-manager
-    LAST DEPLOYED: Fri Jan 17 09:10:18 2025
-    NAMESPACE: cert-manager
-    STATUS: deployed
-    REVISION: 1
-    TEST SUITE: None
-    NOTES:
-    ⚠️  WARNING: `installCRDs` is deprecated, use `crds.enabled` instead.
-    cert-manager v1.16.3 has been deployed successfully!
-    
-    In order to begin issuing certificates, you will need to set up a ClusterIssuer
-    or Issuer resource (for example, by creating a 'letsencrypt-staging' issuer).
-    
-    More information on the different types of issuers and how to configure them
-    can be found in our documentation:
-    
-    https://cert-manager.io/docs/configuration/
-    
-    For information on how to configure cert-manager to automatically provision
-    Certificates for Ingress resources, take a look at the `ingress-shim`
-    documentation:
-    
-    https://cert-manager.io/docs/usage/ingress/
-
-✅ Important: 
-
-If anything goes wrong, you can uninstall cert-manager with the following command
-
-### {[ Uninstall cert-manager ]}
-
-
-    helm uninstall cert-manager --namespace cert-manager
-
-
-
-
-Verify cert-manager installation
-
-
-    kubectl get pods --namespace cert-manager
-
-
-Expected output from cert-manager installation
-
-
-    NAME                                       READY   STATUS    RESTARTS   AGE
-    cert-manager-56d4c7dfb7-zjw9t              1/1     Running   0          9m4s
-    cert-manager-cainjector-6dc54dcd78-6xnwr   1/1     Running   0          9m4s
-    cert-manager-webhook-5d74598b49-htv6m      1/1     Running   0          9m4s
-
-
-If everything is OK, let's install cluster-issuers
-
-
-    kubectl apply -f cluster-issuers.yaml # one for prod and one for staging
-
-
-Verify cluster-issuers installation
-
-
-    kubectl get clusterissuers
-
-
-Expected output for cluster-issuers
-
-
-    NAME                     READY   AGE
-    letsencrypt-production   True    52s
-    letsencrypt-staging      True    70s
-
-
-Now we need to install the ingress controller, in this case, we will use nginx
-
-
-    helm install nginx-ingress ingress-nginx/ingress-nginx --namespace ingress-nginx --create-namespace -f oc-nginx-ingress-values.yaml
-
-
-### {[ Uninstall nginx-ingress ]}
-
-
-    helm uninstall nginx-ingress --namespace ingress-nginx
-
-
-Verify nginx-ingress installation
-
-
-    kubectl get pods --namespace ingress-nginx
-
-
-Expected output for nginx-ingress installation
-
-
-    NAME                                                      READY   STATUS    RESTARTS   AGE
-    nginx-ingress-ingress-nginx-controller-69786fcbcf-ns7bz   1/1     Running   0          70s
-
-
-But the most important, we need to verify that the aws load balancer is created (and is not for free)
-
-
-    aws elb describe-load-balancers --region eu-central-1
-
-
-also, we can get public ip of the load balancer
-
-
-    kubectl get svc -n ingress-nginx
-
-
-or more like DNS name
-
-
-     NAME                                               TYPE           CLUSTER-IP       EXTERNAL-IP                                                                  PORT(S)                      AGE
-    nginx-ingress-ingress-nginx-controller             LoadBalancer   10.100.187.190   a1f89970798f0470994dcbff9157a272-1612871129.eu-central-1.elb.amazonaws.com   80:32072/TCP,443:30113/TCP   8m14s
-    nginx-ingress-ingress-nginx-controller-admission   ClusterIP      10.100.195.55    <none>                                                                       443/TCP                      8m14s
-
-
-when you pass this url to the browser, you should see the default nginx page; in my case, 404 pages are not found.
-
-Finally, we can start deploying our apps
-
-    kubectl apply -f deployment.yaml
-
-✅ Important: `Disclaimer about services and AWS`
-
-When using LoadBalancer, AWS will create a new load balancer for each service, so be careful with the costs.
-NodePort is a good option for testing, but not for production, you need to manage the ports and the security groups.
-Cluster IP is a good option for internal services, but you need to manage the ingress controller.
-Ingress controller when you create new ingress, it will create a new rule in the load balancer, so you can have multiple services in the same load balancer.
-
-
-
-
-
-
-
-
-
-
-
-### Useful links:
-
+```bash
+helm repo add jetstack https://charts.jetstack.io && helm repo update
+
+helm install cert-manager jetstack/cert-manager \
+  --namespace cert-manager --create-namespace \
+  --set crds.enabled=true
+```
+
+> Note: `--set crds.enabled=true` is the current flag. Older guides use `--set installCRDs=true`, which Helm now warns is **deprecated**.
+
+Verify the three pods come up:
+
+```bash
+kubectl get pods --namespace cert-manager
+```
+
+```text
+NAME                                       READY   STATUS
+cert-manager-...                           1/1     Running
+cert-manager-cainjector-...                1/1     Running
+cert-manager-webhook-...                   1/1     Running
+```
+
+Something wrong? You can cleanly remove and retry:
+
+```bash
+helm uninstall cert-manager --namespace cert-manager
+```
+
+## Step 3 — Create ClusterIssuers (staging + production)
+
+Create **two** issuers — always test against **staging** first, because Let's Encrypt **production has strict rate limits** and you'll get locked out if a misconfigured setup hammers it. `cluster-issuers.yaml`:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: you@example.com
+    privateKeySecretRef:
+      name: letsencrypt-staging-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-production
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: you@example.com
+    privateKeySecretRef:
+      name: letsencrypt-production-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx
+```
+
+```bash
+kubectl apply -f cluster-issuers.yaml
+kubectl get clusterissuers   # both should report READY=True
+```
+
+## Step 4 — Install the NGINX Ingress controller
+
+This is the single entry point. Installing it creates **one** AWS load balancer that all your apps share:
+
+```bash
+helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx && helm repo update
+
+helm install nginx-ingress ingress-nginx/ingress-nginx \
+  --namespace ingress-nginx --create-namespace
+```
+
+Find the load balancer's external DNS name:
+
+```bash
+kubectl get svc -n ingress-nginx
+```
+
+```text
+NAME                                   TYPE           EXTERNAL-IP
+nginx-ingress-ingress-nginx-controller LoadBalancer   a1f8...eu-central-1.elb.amazonaws.com
+```
+
+Create a DNS record for your domain (e.g. a `CNAME` for `shop.example.com`) pointing at that ELB hostname.
+
+## Step 5 — Deploy PrestaShop
+
+Deploy PrestaShop and its MySQL database, then expose it through an Ingress that references your production issuer. A minimal Ingress:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: prestashop
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: prestashop
+                port:
+                  number: 80
+  tls:
+    - hosts: [shop.example.com]
+      secretName: prestashop-tls
+```
+
+```bash
+kubectl apply -f deployment.yaml     # your PrestaShop + MySQL manifests
+kubectl apply -f prestashop-ingress.yaml
+```
+
+cert-manager sees the Ingress, solves the HTTP-01 challenge through NGINX, and populates `prestashop-tls`. Within a minute or two, `https://shop.example.com` serves your shop with a valid certificate.
+
+## The cost trap: Service type matters
+
+This is the mistake that surprises people on AWS:
+
+| Service type | What happens on AWS | Use for |
+| --- | --- | --- |
+| **LoadBalancer** | AWS creates a **brand-new load balancer per Service** — bills add up fast | Rarely; one-off L4 exposure |
+| **NodePort** | Opens a port on every node; you manage ports + security groups | Quick testing, not production |
+| **ClusterIP** | Internal only | Backends (like MySQL) |
+| **Ingress (NGINX)** | **One** load balancer; add hostnames/paths for many apps | **This.** Production web traffic |
+
+Put everything behind the **one Ingress controller** rather than giving each app a `type: LoadBalancer` Service, and you pay for a single load balancer no matter how many sites you host.
+
+## Tear it down
+
+To stop the charges:
+
+```bash
+kubectl delete -f prestashop-ingress.yaml -f deployment.yaml
+helm uninstall nginx-ingress -n ingress-nginx   # removes the ELB
+helm uninstall cert-manager -n cert-manager
+# then delete the EKS cluster itself (eksctl/terraform/console)
+```
+
+Deleting the NGINX ingress release is what releases the AWS load balancer — don't forget it.
+
+## Summary
+
+- Point `kubectl` at EKS, then install **cert-manager** (with `crds.enabled=true`).
+- Create **staging + production** ClusterIssuers; test on staging to dodge Let's Encrypt rate limits.
+- Install **one NGINX Ingress** controller — it creates the single shared load balancer.
+- Expose PrestaShop via an **Ingress** with `cluster-issuer` annotations for automatic TLS.
+- Avoid per-service `LoadBalancer` Services, and **tear everything down** (especially the ingress release) to stop billing.

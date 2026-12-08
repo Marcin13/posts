@@ -1,223 +1,209 @@
 ---
 author: "Marcin M"
-title: "How to Install Kubernetes Cluster OnOracle Always Free Ubuntu 22.04"
+title: "Kubernetes on Oracle Cloud's Always Free Tier"
 date: 2024-07-28T18:33:14+01:00
-description: "Sample article showcasing basic skills. "
+lastmod: 2026-12-08T10:00:00+01:00
+description: "Run a genuine kubeadm Kubernetes cluster on Oracle Cloud's Always Free Ampere instances — permanently free. The full setup, plus the two-firewall gotcha that breaks most people's clusters on Oracle."
+summary: "Build a real kubeadm cluster on Oracle Cloud's Always Free ARM instances (up to 4 OCPU / 24 GB, free forever). Covers containerd, the current pkgs.k8s.io repo, Flannel — and the two-firewall gotcha unique to Oracle."
 aliases: []
-draft: true
-categories: []
-tags: []
+draft: false
+categories: ["Kubernetes", "Oracle Cloud"]
+tags: ["kubernetes", "kubeadm", "oracle-cloud", "ubuntu", "free-tier"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/How-to-install-Kubernetes-Cluster-onOracle-always-free-Ubuntu-22.04/cover.png"
+  alt: "Kubernetes cluster on Oracle Cloud Always Free tier"
+  relative: false
 editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/How-to-Install-Kubernetes-Cluster-OnOracle-Always-Free-Ubuntu-22.04.md"
 ---
-Kubernetes is a powerful container orchestration platform used for automating the deployment, scaling, and management of 
-containerised applications. In this guide, we will walk you through the step-by-step process of installing Kubernetes on
-Ubuntu 22.04. This cluster configuration includes a master node and worker nodes, allowing you to harness the full power
-of Kubernetes.
 
-Kubernetes Nodes
+Oracle Cloud's **Always Free** tier is the best-kept secret in self-hosted Kubernetes. It gives you up to **4 Ampere (ARM) OCPUs and 24 GB of RAM**, free *forever* — enough to run a genuine multi-node `kubeadm` cluster that would cost real money anywhere else. If you've already seen my [cluster on Proxmox](/posts/build-an-awesome-kubernetes-cluster-using-proxmox-ve/), this is the cloud equivalent, and the core setup is the same.
 
-In a Kubernetes cluster, you will encounter two distinct categories of nodes:
+The twist that trips everyone up is networking: on Oracle, there are **two** firewalls between you and your cluster. Get that wrong and `kubeadm` hangs forever. We'll cover it head-on.
 
-Master Nodes: These nodes play a crucial role in managing the control API calls for various components within the
-Kubernetes cluster. This includes overseeing pods, replication controllers, services, nodes, and more.
+![Diagram: traffic to the Kubernetes API on port 6443 must pass two firewalls on Oracle Cloud — the cloud Security List/NSG and the host's own iptables rules](https://marcinmitruk.link/img/How-to-install-Kubernetes-Cluster-onOracle-always-free-Ubuntu-22.04/two-firewalls.png)
 
-Worker Nodes: Worker nodes are responsible for providing runtime environments for containers. It’s worth noting that a 
-group of container pods can extend across multiple worker nodes, ensuring optimal resource allocation and management.
+## What you'll provision on Oracle
 
-### Prerequisites
+- One or two **VM.Standard.A1.Flex** (Ampere ARM) instances running **Ubuntu 22.04**. Split your free 4 OCPU / 24 GB how you like — e.g. a 2-core control plane + a 2-core worker, or one beefy single node.
+- Give each at least **2 OCPU and 2 GB RAM** (the control plane especially).
+- Note each instance's **private IP** (what the nodes use to talk) and the control plane's **public IP** (what you use from your laptop).
 
-Before diving into the installation, ensure that your environment meets the following prerequisites:
+> **ARM note:** A1 instances are ARM64. Kubernetes and most mainstream images are multi-arch, so this works fine — just be aware if you later deploy an image that's `amd64`-only.
 
-    An Ubuntu 22.04 system.
-    Privileged access to the system (root or sudo user).
-    Active internet connection.
-    Minimum 2GB RAM or more.
-    Minimum 2 CPU cores (or 2 vCPUs).
-    20 GB of free disk space on /var (or more).
+## The two-firewall gotcha (read this first)
 
+On Oracle, a port is only reachable if it's open in **both** layers:
 
+1. **The cloud firewall** — the VCN's **Security List** (or an **NSG** on the instance). Open it in the OCI console: *Networking → your VCN → Security List → Add Ingress Rule*.
+2. **The host firewall** — Oracle's Ubuntu image ships with **strict `iptables` rules** already in place (unlike a stock Ubuntu). You must open ports here too, and persist them.
 
-### Step 1: Update System Packages
-```bash
-sudo bash -c "apt update & apt upgrade -y && apt autoremove -y"
-```
-### Install containerd
-```bash
-sudo bash -c "apt install -y containerd"
-```
-### Step 2: Create the containerd configuration directory
-```bash
-sudo mkdir -p /etc/containerd
-```
-### Step 3: Generate the containerd configuration file
-```bash
-sudo containerd config default | sudo tee /etc/containerd/config.toml
-```
-### Step 4: Edit the containerd configuration file
-```bash
-sudo sed -i 's/^\(\s*SystemdCgroup\s*=\s*\)false/\1true/' /etc/containerd/config.toml
-```
-### Step 5:Disable swap 
-```bash
-sudo swapoff -a
-```
-### Step 6: Edit the sysctl.conf file
-```bash 
-sudo sed -i '/\sswap\s/s/^/#/' /etc/fstab
-```
-### Step 7: bridging, we only need to edit one config file
-```bash
-sudo sed -i 's/#net.ipv4.ip_forward=1/net.ipv4.ip_forward=1/' /etc/sysctl.conf
-```
-### Step 8: Edit the k8s.conf file, add the line "br_netfilter" to the file
-```bash
-echo "br_netfilter" | sudo tee /etc/modules-load.d/k8s.conf
-```
-### Step 9: Reboot the system
-```bash
-sudo reboot
-```
+People open the Security List, see it still not working, and give up. You need both. We'll open the required ports on the host in Step 6.
 
-Or you can use a script to automate the process
+**Ports to open** (in the Security List *and* on the host): `6443/tcp` (API server), `10250/tcp` (kubelet), and for Flannel `8472/udp` (VXLAN). Between nodes you can allow all traffic on the private subnet to keep it simple.
+
+## Step 1 — Prepare each node (control plane and workers)
+
+Run this on **every** node. It installs containerd with the systemd cgroup driver, disables swap, and loads the kernel modules Kubernetes networking needs:
+
 ```bash
 #!/bin/bash
+set -euo pipefail
 
-#Update
-sudo bash -c "apt update & apt upgrade -y && apt autoremove -y"
+# Update — note the && (never a single &, which backgrounds the update)
+sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y
 
-# Install containerd
-sudo apt install containerd -y
+# Container runtime
+sudo apt install -y containerd
+sudo mkdir -p /etc/containerd
+containerd config default | sudo tee /etc/containerd/config.toml >/dev/null
+sudo sed -i 's/\(SystemdCgroup = \)false/\1true/' /etc/containerd/config.toml
+sudo systemctl restart containerd
 
-# Create the containerd configuration directory
-sudo mkdir /etc/containerd
+# Kernel modules + sysctls (the original guide forgot the 'overlay' module)
+cat <<EOF | sudo tee /etc/modules-load.d/k8s.conf
+overlay
+br_netfilter
+EOF
+sudo modprobe overlay && sudo modprobe br_netfilter
 
-# Generate the default containerd configuration
-containerd config default | sudo tee /etc/containerd/config.toml
-
-# Edit the containerd configuration file
-# Within the file, find the line [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runc.options]
-# Underneath that, find the SystemdCgroup option and change it to true
-# Save and exit the editor
-sudo sed -i 's/^\(\s*SystemdCgroup\s*=\s*\)false/\1true/' /etc/containerd/config.toml
+cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
+net.bridge.bridge-nf-call-iptables  = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward                 = 1
+EOF
+sudo sysctl --system
 
 # Disable swap
 sudo swapoff -a
-
-# Edit the sysctl.conf file
-# Within the file, look for the line #net.ipv4.ip_forward=1
-# Uncomment that line by removing the # symbol in front of it
-# Save and exit the editor
 sudo sed -i '/\sswap\s/s/^/#/' /etc/fstab
-
-#enable bridging, we only need to edit one config file
-sudo sed -i 's/#net.ipv4.ip_forward=1/net.ipv4.ip_forward=1/' /etc/sysctl.conf
-
-# Edit the k8s.conf file
-# Add the line "br_netfilter" to the file
-# Save and exit the editor
-echo "br_netfilter" | sudo tee /etc/modules-load.d/k8s.conf
-
-# Reboot the system
-sudo reboot
 ```
-Installing Kubernetes
-## If something goes wrong with added repository, you can visit this link and check the latest version
-https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
 
-The next step is to install the packages that are required for Kubernetes. First, we’ll add the required GPG key:
-### Step 10: Add the Kubernetes GPG key
+## Step 2 — Install the Kubernetes packages
+
+Still on every node. This uses the **current** `pkgs.k8s.io` repo with a signed keyring — not the dead `apt.kubernetes.io` repo the old guides reference:
+
 ```bash
 sudo apt-get install -y apt-transport-https ca-certificates curl gpg
-```
-### Step 12: Add the Kubernetes repository
-```bash
-curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.30/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
-```
-### update the package list
+sudo mkdir -p -m 755 /etc/apt/keyrings
 
-Add the appropriate Kubernetes apt repository. Please note that this repository have packages only for Kubernetes 1.30; for other Kubernetes minor versions, you need to change the Kubernetes minor version in the URL to match your desired minor version (you should also check that you are reading the documentation for the version of Kubernetes that you plan to install).
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.30/deb/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
 
-### This is important because the Kubernetes packages are version-specific, and you need to ensure that you are installing the correct version of the packages for your cluster.
-```bash
-# This overwrites any existing configuration in /etc/apt/sources.list.d/kubernetes.list
-echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.30/deb/ /' | sudo tee /etc/apt/sources.list.d/kubernetes.list
-```
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.30/deb/ /' \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
 
-```bash
 sudo apt-get update
-```
-### Step 13: Install Kubernetes packages
-```bash
-sudo apt install -y kubelet kubeadm kubectl
-```
-### Step 14: Hold the Kubernetes packages
-```bash
+sudo apt-get install -y kubelet kubeadm kubectl
 sudo apt-mark hold kubelet kubeadm kubectl
 ```
-### Step 15: Enable and start the kubelet service
-```bash
-sudo systemctl enable --now kubelet
-```
-### Step 16: Open the required ports **and configure security groups**
-```bash
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 6443 -j ACCEPT && sudo netfilter-persistent save
-```
-### Step 17: edit hosts file
-```bash
-echo "132.145.49.32 larablogger.com" | sudo tee -a /etc/hosts
-```
-### Step 18: Restart the kubeadm service
-```bash
-sudo kubeadm reset
-```
-### Step 19: Initialize the Kubernetes cluster
-```bash
-sudo kubeadm init --control-plane-endpoint=larablogger.com:6443 --apiserver-advertise-address=10.0.0.89 --node-name=k8s-master --pod-network-cidr=10.244.0.0/16
-```
-    mkdir -p $HOME/.kube
-    sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
-    sudo chown $(id -u):$(id -g) $HOME/.kube/config
-    sudo systemctl restart kubelet && sudo systemctl enable kubelet && sudo systemctl restart containerd
 
-sudo mkdir -p /etc/crictl
-sudo nano /etc/crictl/config.yaml
-sudo crictl --runtime-endpoint unix:///run/containerd/containerd.sock ps -a
-### Step 20 Restart services
-```bash
-sudo systemctl restart kubelet && sudo systemctl enable kubelet && sudo systemctl restart containerd
-```
-###
-kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml
+> Need a different version? Swap `v1.30` in both the key URL and the repo line — the repos are per-minor-version. Check the [kubeadm install docs](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/) for the current stable.
 
-### and finally if everything is ok you should see the nodes
-```bash
-kubectl get nodes
-```
-### Now you can join the worker nodes to the cluster
+## Step 3 — Open the host firewall (Oracle-specific)
 
-##### If for some reason the join command has expired, the following command will provide you with a new one:
-### Step 21: Generate the join command
+**On every node**, open the cluster ports in the host's `iptables` and persist them. This is the step missing from generic guides:
+
+```bash
+sudo apt install -y netfilter-persistent iptables-persistent
+
+# API server, kubelet, Flannel VXLAN
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 6443 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 10250 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p udp --dport 8472 -j ACCEPT
+
+sudo netfilter-persistent save
+```
+
+Don't forget the matching **ingress rules in the OCI Security List / NSG** for the same ports.
+
+## Step 4 — Initialize the control plane
+
+Run this **only on the control-plane node**. Oracle instances sit behind NAT, so you advertise the **private IP** but set the API endpoint to the node's reachable address. Replace the IPs with your own:
+
+```bash
+sudo kubeadm init \
+  --apiserver-advertise-address=10.0.0.89 \
+  --control-plane-endpoint=10.0.0.89 \
+  --node-name=k8s-master \
+  --pod-network-cidr=10.244.0.0/16
+```
+
+When it succeeds, set up `kubectl` for your user:
+
+```bash
+mkdir -p $HOME/.kube
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+```
+
+Copy the **`kubeadm join …`** command it prints — you'll need it for the workers.
+
+## Step 5 — Install the pod network (Flannel)
+
+Nodes stay `NotReady` until a CNI is installed. Use the current Flannel manifest (the old `coreos/flannel` URL is dead):
+
+```bash
+kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+```
+
+## Step 6 — Join the workers
+
+On **each worker node**, run the join command from Step 4:
+
+```bash
+sudo kubeadm join 10.0.0.89:6443 --token <token> \
+  --discovery-token-ca-cert-hash sha256:<hash>
+```
+
+Lost it, or the token expired (24h)? Generate a fresh one on the control plane:
+
 ```bash
 kubeadm token create --print-join-command
 ```
-### Step 22: List the nodes
+
+## Step 7 — Verify
+
+On the control plane:
+
 ```bash
-### 
-```bash
-kubectl get nodes
+kubectl get nodes -o wide
 ```
 
-![Screenshot.png](http://marcinmitruk.link/img/How-to-Install-Kubernetes-Cluster-OnOracle-Always-Free-Ubuntu-22.04/Screenshot1.png)
+```text
+NAME         STATUS   ROLES           AGE   VERSION
+k8s-master   Ready    control-plane   10m   v1.30.x
+k8s-worker   Ready    <none>          3m    v1.30.x
+```
 
+Both `Ready`? You have a cluster — running entirely on Oracle's free tier. Prove it:
 
+```bash
+kubectl create deployment hello --image=nginx --replicas=2
+kubectl get pods -o wide
+```
 
+## Troubleshooting
 
+| Symptom | Cause |
+| --- | --- |
+| `kubeadm init` hangs or times out | Port **6443 not open on the host** `iptables` (Oracle's rules), the Security List, or both |
+| Nodes stuck `NotReady` | No CNI installed, or **8472/udp** blocked so Flannel can't form the overlay |
+| Worker join times out | Port blocked between nodes on the private subnet |
+| `kubelet` not starting | swap still on, or containerd not using the systemd cgroup driver |
 
+## Why this is worth doing
 
-### Useful links:
-https://hbayraktar.medium.com/how-to-install-kubernetes-cluster-on-ubuntu-22-04-step-by-step-guide-7dbf7e8f5f99
+- **Permanently free**, real cloud infrastructure — not a trial that expires.
+- You learn the *same* `kubeadm` workflow used in production.
+- The Oracle firewall quirk teaches a genuinely useful lesson: cloud security groups and host firewalls are **separate layers**, and both matter.
 
+## Useful links
+
+- [kubeadm install docs](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/)
+- [The pkgs.k8s.io repositories](https://kubernetes.io/blog/2023/08/15/pkgs-k8s-io-introduction/)
+- [Flannel](https://github.com/flannel-io/flannel)
+- [Oracle Cloud Always Free resources](https://www.oracle.com/cloud/free/)

@@ -1,176 +1,92 @@
 ---
 author: "Marcin M"
-title: "Evilginx Phishing Commands Tutorial"
+title: "Defending Against Evilginx-Style AiTM Phishing"
 date: 2024-05-31T16:01:59+01:00
-description: "Evilginx Phishing Commands Tutorial."
-aliases: ['Evilginx', 'Phishing']
-draft: true
-categories: ['Hacking']
-tags: ['Evilginx']
+lastmod: 2026-12-08T10:00:00+01:00
+description: "A blue-team playbook against adversary-in-the-middle (AiTM) phishing like Evilginx: phishing-resistant MFA, conditional access, token protection, detection signals and user awareness — the layered controls that stop session-cookie theft."
+summary: "A defender's playbook against Evilginx-style AiTM phishing: lead with FIDO2/passkeys, add conditional access and token protection, hunt for the detection signals (new-domain logins, impossible travel, session anomalies), and train users. Layered controls, most-effective first."
+aliases: ["Phishing-defense"]
+draft: false
+categories: ["Security", "Defense"]
+tags: ["phishing", "aitm", "mfa", "fido2", "blue-team"]
 ShowToc: true
 TocOpen: false
 searchHidden: false
+cover:
+  image: "https://marcinmitruk.link/img/Evilginx-Phishing-Commands-Tutorial/cover.png"
+  alt: "Defending against AiTM phishing"
+  relative: false
 editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Evilginx-Phishing-Commands-Tutorial.md"
 ---
 
-![Screenshot.png](http://marcinmitruk.link/img/Evilginx-Phishing-Commands-Tutorial/Screenshot_1.png)
-***
+If you've read [how AiTM phishing works](/posts/evilginx/), you know the bad news: adversary-in-the-middle tools like Evilginx proxy a real login to steal the **session cookie** and sail past OTP and push 2FA. The good news is that this attack has well-understood defences. This is the **blue-team playbook**, ordered most-effective first.
 
-## Install Dependencies
-### Update and upgrade repo and install make
-```shell
-sudo apt update
-sudo apt install git make -y
-sudo apt install gcc libpcap-dev libnetfilter-queue-dev -y
-```
+> This post is **defensive**. It's about protecting your users and tenant — not about operating the attack. For the mechanism, see the [companion explainer](/posts/evilginx/).
 
-## Steps to Install Go and Build Evilginx
+## 1. Phishing-resistant MFA (the decisive control)
 
-### Install Go
+Everything else is defence-in-depth; **this is the fix.**
 
-First, you need to install the Go programming language. You can do this by downloading and installing the latest version of Go.
+- **Deploy FIDO2 security keys or passkeys (WebAuthn).** They bind authentication to the **real domain's origin**, so a proxy on a lookalike domain can't complete the login — the credential refuses to sign for the wrong origin. AiTM proxies cannot relay what they cannot reproduce.
+- **Prefer it over OTP and push**, which are relayable in real time.
+- In Microsoft Entra ID, enforce it with an **authentication-strength** Conditional Access policy requiring phishing-resistant methods for sensitive apps and admins.
 
-```bash
-sudo apt install -y golang-go -y
-```
-### Ensure that Go is installed correctly by checking its version.
+If you do only one thing, do this.
 
-```shell
-go version
-```
+## 2. Harden the session itself
 
-## Set Up Go Environment
+Even where you can't roll out passkeys everywhere yet:
 
-Set the GOPATH environment variable to point to your Go workspace. Add the following lines to your .bashrc or .profile file:
+- **Conditional Access / context policies** — require a **compliant or hybrid-joined device**. A stolen cookie replayed from the attacker's unmanaged machine then fails device checks.
+- **Token Protection / token binding** — binds the session token to the device so a lifted cookie is useless elsewhere.
+- **Shorter session lifetimes & sign-in frequency** for high-value roles — narrows the window a stolen cookie is good for.
+- **Continuous Access Evaluation** — revokes sessions quickly when risk is detected, rather than waiting for token expiry.
 
-```shell
-echo 'export GOPATH=$HOME/go' >> ~/.bashrc
-echo 'export PATH=$PATH:/usr/local/go/bin:$GOPATH/bin' >> ~/.bashrc
-source ~/.bashrc
-```
-### Clone Evilginx Repository, build Evilginx
-```shell
-git clone https://github.com/BakkerJan/evilginx2.git
-cd evilginx2
-make
-sudo make install
-```
+## 3. Reduce the chance the link ever lands
 
-### Start Evilginx
-```shell
-sudo evilginx
-```
-## Check for DNS Service on Port 53
+- **Email protection**: anti-phishing policies, impersonation protection, safe-links URL rewriting/detonation.
+- **DNS / web filtering**: block **newly-registered** and **lookalike** domains — AiTM infrastructure is often freshly stood up.
+- **Brand/domain monitoring**: watch for typosquats and homoglyph domains of your own brand and your identity provider.
 
-Ensure that no other service is using port 53. You can check this with:
+## 4. Detect it when it happens
 
-```bash
-sudo lsof -i :53
-```
-### To stop systemd-resolved temporarily:
-```shell
-sudo systemctl stop systemd-resolved
-```
-### To disable it permanently (use with caution):
-```shell
-sudo systemctl disable systemd-resolved
-```
-### Start again Evilginx
-```shell
-sudo evilginx
-```
+Hunt for the signals an AiTM attack leaves in your identity logs:
 
-## Basic Commands:
-### Show Help
-```shell
-help
-```
+| Signal | Why it's suspicious |
+| --- | --- |
+| Sign-in from a **brand-new domain/ASN or hosting provider** | AiTM proxies run on freshly provisioned VPS infrastructure |
+| **Impossible travel** / mismatched geolocation | The attacker replays the session from somewhere the user isn't |
+| **New device / unfamiliar user-agent** reusing a session | A lifted cookie replayed elsewhere |
+| **MFA satisfied but anomalous** sign-in risk | Entra ID Identity Protection risk detections |
+| Mailbox rule changes right after login | Classic post-compromise step (hiding replies) |
 
-### Set Up Phishing Site
-```shell
-config domain yourphishingdomain.com
-```
-```shell
- config ip your.server.ip
-```
+Wire these into your SIEM and alert on them; Microsoft's AiTM detections and Identity Protection cover several automatically.
 
-### Check Configuration
-```shell
- config
-```
+## 5. Prepare your response
 
-### List Available Phishlets
-```shell
- phishlets
-```
+Assume one will eventually succeed, and make recovery fast:
 
-### Enable a Phishlet
-```shell
- phishlets enable <phishlet_name>
-```
+- **Revoke sessions and refresh tokens** immediately on suspicion (don't just reset the password — the stolen *cookie* is the problem).
+- Require **re-authentication with a phishing-resistant method**.
+- Review for persistence: **mailbox forwarding rules**, new **OAuth app consents**, added MFA methods.
 
-### Disable a Phishlet
-```shell
- phishlets disable <phishlet_name>
-```
+## 6. Train users — but don't rely on it alone
 
-### List Active Phishlets
-``` shell
- phishlets list
-```
+User awareness helps, but AiTM is *specifically* hard to spot (the login really is the real one). So teach the few tells that still work, and lean on the technical controls above:
 
-### Create a Lure
-```shell
- lures create <phishlet_name>
-```
+- Check the **domain in the address bar** before authenticating; navigate to important sites via bookmarks, not email links.
+- Treat **unexpected login prompts** with suspicion.
+- Report anything odd quickly — speed of reporting shrinks the attacker's window.
 
-### Get Lure URL
-```shell
- lures get-url <lure_id>
-```
+## The one-line takeaway
 
-### List Lures
-```shell
- lures
-```
+You cannot reliably train your way out of AiTM phishing, and OTP/push 2FA won't save you. **Phishing-resistant MFA (FIDO2/passkeys) is the control that actually breaks the attack** — everything else narrows the blast radius and helps you catch what gets through.
 
-### Delete a Lure
-```shell
- lures delete <lure_id>
-```
+## Summary
 
-### List Sessions
-```shell
- sessions
-```
-
-### Show Session Details
-```shell 
-sessions <session_id>
-```
-
-### Configure SSL/TLS Certificates
-```shell 
-config certs yourphishingdomain.com /path/to/ssl/certificate /path/to/private/key
-```
-
-### Reload Phishlets
-```shell
- phishlets reload
-```
-
-
-> #### Let's create S3 bucket
-
-Click create bucket to create one
-![Screenshot.png](http://marcinmitruk.link/img/Evilginx-Phishing-Commands-Tutorial/Screenshot_1.png)
-***
-
-
-
-
-
-
-### Links:
-[janbakker.tech](https://janbakker.tech/how-to-set-up-evilginx-to-phish-office-365-credentials/)
+- **Lead with FIDO2/passkeys** — origin-bound credentials defeat AiTM outright.
+- Harden sessions with **Conditional Access, token protection and short lifetimes**.
+- Filter **new/lookalike domains**, and **detect** replayed sessions via identity-log anomalies.
+- On incident, **revoke tokens**, re-auth with a strong method, and hunt for persistence.
+- See the [companion explainer](/posts/evilginx/) for how the attack works under the hood.
