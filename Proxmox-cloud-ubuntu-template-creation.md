@@ -16,6 +16,8 @@ cover:
   image: "https://marcinmitruk.link/img/Proxmox-cloud-ubuntu-template-creation/cover.png"
   alt: "A golden cloud-init Ubuntu template in Proxmox VE"
   relative: false
+editPost:
+  URL: "https://github.com/Marcin13/posts/blob/master/Proxmox-cloud-ubuntu-template-creation.md"
 ---
 
 If you spin up VMs on [Proxmox](https://www.proxmox.com/) by installing Ubuntu from an ISO every time, you're doing far more work than you need to. The better way is to build **one** cloud-init-enabled template and clone it. A new, fully-networked, SSH-ready VM then takes seconds instead of twenty minutes — and it's the foundation for bigger things, like my [Kubernetes-on-Proxmox cluster](/posts/build-an-awesome-kubernetes-cluster-using-proxmox-ve/), where every node is a clone of one template.

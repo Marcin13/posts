@@ -16,6 +16,8 @@ cover:
   image: "https://marcinmitruk.link/img/Install-NGINX-on-Debian-Ubuntu/cover.png"
   alt: "Install NGINX on Debian and Ubuntu"
   relative: false
+editPost:
+  URL: "https://github.com/Marcin13/posts/blob/master/Install-NGINX-on-Debian-Ubuntu.md"
 ---
 
 NGINX is the web server and reverse proxy I reach for most: fast, light, and happy to sit in front of anything. On Debian and Ubuntu there are two sensible ways to install it, and it's worth knowing which one you want **before** you start.
