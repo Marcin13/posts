@@ -24,16 +24,16 @@ A single EC2 instance is a single point of failure: if it dies, your app dies wi
 
 It's built from two pieces, and understanding the split is most of the battle:
 
-- A **launch template** — the *blueprint* for an instance (which AMI, which instance type, key pair, security group, and startup script).
-- An **Auto Scaling Group** — the *manager* that launches instances from that blueprint and keeps the fleet at the size you asked for.
+- A **launch template** â€” the *blueprint* for an instance (which AMI, which instance type, key pair, security group, and startup script).
+- An **Auto Scaling Group** â€” the *manager* that launches instances from that blueprint and keeps the fleet at the size you asked for.
 
 ![Diagram: a launch template feeds an Auto Scaling Group that runs EC2 instances across two Availability Zones, replacing failed ones and scaling on demand](https://marcinmitruk.link/img/Create-an-auto-scaling-group/asg-diagram.png)
 
-## Part 1 — Create a launch template
+## Part 1 â€” Create a launch template
 
 ### In the console
 
-EC2 → **Launch Templates** → **Create launch template**. The fields that matter:
+EC2 â†’ **Launch Templates** â†’ **Create launch template**. The fields that matter:
 
 | Field | What to set | Notes |
 | --- | --- | --- |
@@ -42,9 +42,9 @@ EC2 → **Launch Templates** → **Create launch template**. The fields that mat
 | Instance type | `t2.micro` / `t3.micro` | Free-tier friendly |
 | Key pair | your key | Create one if you don't have it |
 | Security group | allow HTTP (80) + SSH (22) | SSH from your IP only |
-| Advanced → User data | the script below | Runs at first boot |
+| Advanced â†’ User data | the script below | Runs at first boot |
 
-Leave everything else at its defaults, and paste this into **User data**. It installs Apache and writes a page that shows which subnet the instance landed in — handy for *seeing* the ASG spread work:
+Leave everything else at its defaults, and paste this into **User data**. It installs Apache and writes a page that shows which subnet the instance landed in â€” handy for *seeing* the ASG spread work:
 
 ```bash
 #!/bin/bash
@@ -64,7 +64,7 @@ echo "<center><h1>This instance is in subnet: ${SUBNET}</h1></center>" \
   > /var/www/html/index.html
 ```
 
-> **Two fixes over the old version of this script:** it uses `dnf` (Amazon Linux 2023, not the retired AL2 `yum`), and it uses **IMDSv2** — the token-based metadata service that's now the default. The old token-less `curl http://169.254.169.254/...` calls return `401 Unauthorized` on modern AMIs.
+> **Two fixes over the old version of this script:** it uses `dnf` (Amazon Linux 2023, not the retired AL2 `yum`), and it uses **IMDSv2** â€” the token-based metadata service that's now the default. The old token-less `curl http://169.254.169.254/...` calls return `401 Unauthorized` on modern AMIs.
 
 ### Or with the AWS CLI
 
@@ -80,24 +80,24 @@ aws ec2 create-launch-template \
   }'
 ```
 
-(`UserData` must be base64-encoded for the CLI — the console does that for you.)
+(`UserData` must be base64-encoded for the CLI â€” the console does that for you.)
 
-## Part 2 — Create the Auto Scaling Group
+## Part 2 â€” Create the Auto Scaling Group
 
 ### In the console
 
-EC2 → **Auto Scaling Groups** → **Create**:
+EC2 â†’ **Auto Scaling Groups** â†’ **Create**:
 
 1. **Name** it (`ASG1`) and pick your **launch template** (`LT1`).
-2. **Network:** choose your VPC and **two or more subnets in different Availability Zones**. This is the whole point — spreading across AZs is what makes the fleet resilient.
+2. **Network:** choose your VPC and **two or more subnets in different Availability Zones**. This is the whole point â€” spreading across AZs is what makes the fleet resilient.
 3. **Group size:**
-   - **Desired** — how many you want running normally (e.g. `2`).
-   - **Minimum** — never drop below this (`2`).
-   - **Maximum** — never exceed this (`4`), the ceiling for scaling.
+   - **Desired** â€” how many you want running normally (e.g. `2`).
+   - **Minimum** â€” never drop below this (`2`).
+   - **Maximum** â€” never exceed this (`4`), the ceiling for scaling.
 4. Skip load balancing and scaling policies for a first pass; you can add them later.
 5. Review and create.
 
-Within a minute or two, check EC2 → **Instances**: you'll see your **desired** number of instances come up, split across the AZs you chose. Kill one manually and the ASG launches a replacement — that's the self-healing in action.
+Within a minute or two, check EC2 â†’ **Instances**: you'll see your **desired** number of instances come up, split across the AZs you chose. Kill one manually and the ASG launches a replacement â€” that's the self-healing in action.
 
 ### Or with the AWS CLI
 
@@ -119,7 +119,7 @@ aws autoscaling describe-auto-scaling-groups \
 
 ## Scaling on demand (the next step)
 
-A fixed desired count already gives you resilience. To make it *scale*, attach a **target tracking policy** — for example, keep average CPU at 50%:
+A fixed desired count already gives you resilience. To make it *scale*, attach a **target tracking policy** â€” for example, keep average CPU at 50%:
 
 ```bash
 aws autoscaling put-scaling-policy \
@@ -148,4 +148,4 @@ aws autoscaling delete-auto-scaling-group \
 - A **launch template** is the instance blueprint; an **ASG** keeps a fleet of them alive.
 - Span **multiple AZs** so one zone failing doesn't take you down.
 - `desired` / `min` / `max` define the fleet size and the room to scale.
-- Add a **target tracking policy** to scale on real load — then tear it down when you're finished.
+- Add a **target tracking policy** to scale on real load â€” then tear it down when you're finished.

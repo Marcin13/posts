@@ -3,7 +3,7 @@ author: "Marcin M"
 title: "Permanently Mount a Windows (CIFS/SMB) Share on Linux"
 date: 2022-07-12T17:34:02+01:00
 lastmod: 2026-12-08T10:00:00+01:00
-description: "Auto-mount a Windows or Samba (CIFS/SMB) share on Linux at every boot via /etc/fstab — the right way, with credentials kept in a root-only file instead of in plain text in fstab."
+description: "Auto-mount a Windows or Samba (CIFS/SMB) share on Linux at every boot via /etc/fstab â€” the right way, with credentials kept in a root-only file instead of in plain text in fstab."
 summary: "Mount a Windows/Samba CIFS share permanently on Linux through /etc/fstab, keeping the username and password in a root-only credentials file (not world-readable in fstab), with nofail and _netdev so a missing share never blocks boot."
 aliases: ["cifs", "sharing folders"]
 draft: false
@@ -26,7 +26,7 @@ Mounting a **Windows or Samba share** on Linux so it reappears automatically aft
 
 For the examples:
 
-- The share host is `nas` (an IP or name) and the share is `sharename` → `//nas/sharename`.
+- The share host is `nas` (an IP or name) and the share is `sharename` â†’ `//nas/sharename`.
 - You want it mounted at `/media/windowsshare`.
 - Your Windows/Samba login is `WINUSER` with password `WINPASS`.
 
@@ -38,7 +38,7 @@ You need `cifs-utils` to mount SMB/CIFS shares:
 sudo apt update && sudo apt install -y cifs-utils
 ```
 
-(Note the `&&` — run update and install as a chain, not with a single `&`.)
+(Note the `&&` â€” run update and install as a chain, not with a single `&`.)
 
 ## 2. Create the mount point
 
@@ -63,7 +63,7 @@ sudo chmod 600 /etc/cifs-credentials-nas
 sudo chown root:root /etc/cifs-credentials-nas
 ```
 
-`chmod 600` means no other user on the system can read your password — unlike credentials sitting in `/etc/fstab`.
+`chmod 600` means no other user on the system can read your password â€” unlike credentials sitting in `/etc/fstab`.
 
 ## 4. Add the fstab entry
 
@@ -83,13 +83,13 @@ What each option does:
 
 | Option | Why |
 | --- | --- |
-| `credentials=…` | Reads the login from the root-only file |
+| `credentials=â€¦` | Reads the login from the root-only file |
 | `uid=1000,gid=1000` | Makes the mounted files owned by your user (check yours with `id`) |
-| `vers=3.0` | Use SMB 3 — modern, secure. Avoid SMB1 |
+| `vers=3.0` | Use SMB 3 â€” modern, secure. Avoid SMB1 |
 | `iocharset=utf8` | Correct handling of non-ASCII filenames |
-| `_netdev` | Wait for the network before mounting — essential for a network share |
+| `_netdev` | Wait for the network before mounting â€” essential for a network share |
 | `nofail` | **Don't block boot** if the share is unavailable |
-| `x-systemd.automount` | Mount lazily on first access — faster, more resilient |
+| `x-systemd.automount` | Mount lazily on first access â€” faster, more resilient |
 
 **Spaces in the path?** Replace each space with `\040`, e.g. `//nas/My\040Documents`.
 
@@ -118,13 +118,13 @@ From now on the share mounts automatically on every boot (or on first access, wi
 | Symptom | Likely cause |
 | --- | --- |
 | `mount error(13): Permission denied` | Wrong username/password/domain in the credentials file |
-| `mount error(112): Host is down` | Wrong `vers=` — try `vers=2.1` or `vers=1.0` for very old hosts |
-| `Permission denied` on the files after mount | Wrong `uid`/`gid` — set them to your user (`id -u`, `id -g`) |
+| `mount error(112): Host is down` | Wrong `vers=` â€” try `vers=2.1` or `vers=1.0` for very old hosts |
+| `Permission denied` on the files after mount | Wrong `uid`/`gid` â€” set them to your user (`id -u`, `id -g`) |
 | Boot hangs waiting for the share | `nofail` (and ideally `_netdev`) missing from the fstab line |
 
 ## Summary
 
 - Install **cifs-utils**, create a mount point, add an **fstab** entry.
-- **Never** put the password in fstab — use a `chmod 600` **credentials file**.
+- **Never** put the password in fstab â€” use a `chmod 600` **credentials file**.
 - Add `vers=3.0`, `_netdev`, **`nofail`** and `x-systemd.automount` for a secure, boot-safe mount.
 - `sudo mount -a` to mount now; it's automatic from here on.

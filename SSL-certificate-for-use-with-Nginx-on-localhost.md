@@ -3,8 +3,8 @@ author: "Marcin M"
 title: "A Self-Signed SSL Certificate for NGINX on localhost"
 date: 2023-03-27T17:41:32+01:00
 lastmod: 2026-12-08T10:00:00+01:00
-description: "Serve your local NGINX dev site over HTTPS with a self-signed TLS certificate — the quick OpenSSL way, plus mkcert for a certificate your browser actually trusts (no scary warning)."
-summary: "Generate a self-signed TLS certificate with OpenSSL and serve a local NGINX site over HTTPS, then use mkcert for a locally-trusted certificate with no browser warning. Includes an HTTP→HTTPS redirect."
+description: "Serve your local NGINX dev site over HTTPS with a self-signed TLS certificate â€” the quick OpenSSL way, plus mkcert for a certificate your browser actually trusts (no scary warning)."
+summary: "Generate a self-signed TLS certificate with OpenSSL and serve a local NGINX site over HTTPS, then use mkcert for a locally-trusted certificate with no browser warning. Includes an HTTPâ†’HTTPS redirect."
 aliases: ["Nginx", "server"]
 draft: false
 categories: ["NGINX", "TLS"]
@@ -20,13 +20,13 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/SSL-certificate-for-use-with-Nginx-on-localhost.md"
 ---
 
-Developing against `http://localhost` is fine until your app needs something that **only works over HTTPS** — secure cookies, service workers, `SameSite=None`, parts of the Web Crypto and geolocation APIs. The fix is to serve your local [NGINX](/posts/install-nginx-on-debian-ubuntu/) over TLS with your own certificate.
+Developing against `http://localhost` is fine until your app needs something that **only works over HTTPS** â€” secure cookies, service workers, `SameSite=None`, parts of the Web Crypto and geolocation APIs. The fix is to serve your local [NGINX](/posts/install-nginx-on-debian-ubuntu/) over TLS with your own certificate.
 
 There are two routes. Start with the quick **self-signed** certificate; switch to **mkcert** when the browser warning annoys you.
 
-## Option A — Self-signed with OpenSSL (quick)
+## Option A â€” Self-signed with OpenSSL (quick)
 
-One command generates a key and a certificate. The important addition over the old one-liner is `-addext "subjectAltName=DNS:localhost"` — **modern browsers reject certificates that have no Subject Alternative Name**, even for localhost:
+One command generates a key and a certificate. The important addition over the old one-liner is `-addext "subjectAltName=DNS:localhost"` â€” **modern browsers reject certificates that have no Subject Alternative Name**, even for localhost:
 
 ```bash
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
@@ -35,9 +35,9 @@ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 ```
 
-- `-nodes` — don't password-protect the key (so NGINX can start unattended).
-- `-subj` — fills in the certificate fields non-interactively (no prompts).
-- `-addext …` — the SAN entry browsers now require.
+- `-nodes` â€” don't password-protect the key (so NGINX can start unattended).
+- `-subj` â€” fills in the certificate fields non-interactively (no prompts).
+- `-addext â€¦` â€” the SAN entry browsers now require.
 
 Move the files somewhere NGINX can read:
 
@@ -52,7 +52,7 @@ sudo chmod 600 /etc/nginx/ssl/localhost.key
 Create a server block that listens on 443 with the certificate, and redirect plain HTTP to HTTPS so you never silently hit the insecure port:
 
 ```nginx
-# Redirect HTTP → HTTPS
+# Redirect HTTP â†’ HTTPS
 server {
     listen 80;
     server_name localhost;
@@ -78,7 +78,7 @@ server {
 }
 ```
 
-Test the config and reload — always in that order:
+Test the config and reload â€” always in that order:
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
@@ -88,13 +88,13 @@ Now visit **[https://localhost](https://localhost)**.
 
 ## About that browser warning
 
-With a self-signed certificate the browser shows a **"Not secure / your connection is not private"** warning. That's expected: the certificate isn't signed by a Certificate Authority your browser trusts — *you* signed it. For your own dev machine it's safe to click through (**Advanced → Proceed**). The encryption is real; the browser just can't verify *who* issued the cert.
+With a self-signed certificate the browser shows a **"Not secure / your connection is not private"** warning. That's expected: the certificate isn't signed by a Certificate Authority your browser trusts â€” *you* signed it. For your own dev machine it's safe to click through (**Advanced â†’ Proceed**). The encryption is real; the browser just can't verify *who* issued the cert.
 
 If clicking through every time gets old, use mkcert instead.
 
-## Option B — mkcert (trusted locally, no warning)
+## Option B â€” mkcert (trusted locally, no warning)
 
-[mkcert](https://github.com/FiloSottile/mkcert) creates a local Certificate Authority, installs it into your system/browser trust store, and issues certificates signed by it — so `https://localhost` shows the **padlock with no warning**, while the CA never leaves your machine.
+[mkcert](https://github.com/FiloSottile/mkcert) creates a local Certificate Authority, installs it into your system/browser trust store, and issues certificates signed by it â€” so `https://localhost` shows the **padlock with no warning**, while the CA never leaves your machine.
 
 ```bash
 # Install mkcert (examples)
@@ -117,21 +117,21 @@ ssl_certificate     /etc/nginx/ssl/localhost+1.pem;
 ssl_certificate_key /etc/nginx/ssl/localhost+1-key.pem;
 ```
 
-Reload NGINX and reload the page — trusted HTTPS, no warning.
+Reload NGINX and reload the page â€” trusted HTTPS, no warning.
 
 ## Which should you use?
 
 | | Self-signed (OpenSSL) | mkcert |
 | --- | --- | --- |
 | Setup | One command, zero install | Install mkcert + run `-install` once |
-| Browser warning | Yes (click through) | **No** — fully trusted locally |
+| Browser warning | Yes (click through) | **No** â€” fully trusted locally |
 | Best for | A one-off quick HTTPS check | Day-to-day local development |
 
-> Both are for **local development only**. For a public site, don't self-sign — get a free, publicly-trusted certificate from **Let's Encrypt** (e.g. via Certbot).
+> Both are for **local development only**. For a public site, don't self-sign â€” get a free, publicly-trusted certificate from **Let's Encrypt** (e.g. via Certbot).
 
 ## Summary
 
-- Generate a self-signed cert with OpenSSL — and include a **Subject Alternative Name**, which modern browsers require.
-- Configure NGINX to listen on 443 and **redirect HTTP→HTTPS**; `nginx -t` before every reload.
+- Generate a self-signed cert with OpenSSL â€” and include a **Subject Alternative Name**, which modern browsers require.
+- Configure NGINX to listen on 443 and **redirect HTTPâ†’HTTPS**; `nginx -t` before every reload.
 - The browser warning on a self-signed cert is normal and safe to bypass on your own machine.
 - For warning-free local HTTPS, use **mkcert**; for production, use **Let's Encrypt**.

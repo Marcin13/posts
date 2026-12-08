@@ -20,13 +20,13 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/msf6.md"
 ---
 
-The [Metasploit Framework](https://www.metasploit.com/) is best known for exploitation, but a huge amount of its day-to-day value is far more mundane: it's an excellent way to **organize an assessment** — scanning, storing results, and tracking hosts, services and findings in one database. This post covers that foundation, which you'll want solid before anything else.
+The [Metasploit Framework](https://www.metasploit.com/) is best known for exploitation, but a huge amount of its day-to-day value is far more mundane: it's an excellent way to **organize an assessment** â€” scanning, storing results, and tracking hosts, services and findings in one database. This post covers that foundation, which you'll want solid before anything else.
 
-> **Authorization first.** Metasploit is a dual-use tool. Use it only against systems you **own** or are **explicitly authorized** to test — a lab you built, a CTF, or a scoped engagement with written permission. The examples use private lab addresses.
+> **Authorization first.** Metasploit is a dual-use tool. Use it only against systems you **own** or are **explicitly authorized** to test â€” a lab you built, a CTF, or a scoped engagement with written permission. The examples use private lab addresses.
 
 ## Start the database (so findings are saved)
 
-Metasploit can store scan and host data in PostgreSQL — which is what makes it more than a one-off scanner. On Kali:
+Metasploit can store scan and host data in PostgreSQL â€” which is what makes it more than a one-off scanner. On Kali:
 
 ```bash
 sudo systemctl start postgresql
@@ -43,7 +43,7 @@ msf6 > db_status
 
 ## Use a workspace per engagement
 
-Workspaces keep the data from different labs or targets separate — don't let a new scan pollute an old one:
+Workspaces keep the data from different labs or targets separate â€” don't let a new scan pollute an old one:
 
 ```text
 msf6 > workspace -a lab-acme     # create and switch to "lab-acme"
@@ -60,7 +60,7 @@ msf6 > db_nmap -sV 10.0.0.5
 [*] Nmap: 80/tcp open  http  nginx 1.24.0
 ```
 
-Now query what it discovered — no re-scanning needed:
+Now query what it discovered â€” no re-scanning needed:
 
 ```text
 msf6 > hosts        # every host seen
@@ -74,7 +74,7 @@ For a non-intrusive vulnerability pass with Nmap's NSE from inside Metasploit:
 msf6 > db_nmap -sV --script vuln 10.0.0.5
 ```
 
-> The `vuln` scripts probe for known weaknesses and are **noisy and sometimes disruptive** — run them only against lab/authorized targets, never opportunistically.
+> The `vuln` scripts probe for known weaknesses and are **noisy and sometimes disruptive** â€” run them only against lab/authorized targets, never opportunistically.
 
 ## Search and use auxiliary modules
 
@@ -102,11 +102,11 @@ msf6 > vulns
 
 ## The defender's view
 
-If you run an environment, this workflow is also how you **audit yourself**: scan your own ranges, store a baseline, and watch for new hosts/services appearing over time. Every open service Metasploit catalogs is something to justify, patch or close — same lesson as with plain [Nmap](/posts/nmap/).
+If you run an environment, this workflow is also how you **audit yourself**: scan your own ranges, store a baseline, and watch for new hosts/services appearing over time. Every open service Metasploit catalogs is something to justify, patch or close â€” same lesson as with plain [Nmap](/posts/nmap/).
 
 ## Summary
 
-- Metasploit's real starting point is its **database** — `msfdb init`, then `db_status` to confirm.
+- Metasploit's real starting point is its **database** â€” `msfdb init`, then `db_status` to confirm.
 - Separate work with **`workspace`**; scan with **`db_nmap`** so results are saved and queryable.
 - Use **`hosts` / `services` / `vulns`** to review findings and `-o` to export them.
 - Keep `vuln` scripts and exploit modules for **authorized** targets only.

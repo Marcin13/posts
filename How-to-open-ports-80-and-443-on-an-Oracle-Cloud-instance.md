@@ -51,14 +51,14 @@ If any one of these says no, the connection fails. Most guides stop after step 1
 This is the cloud-level firewall. It applies to every instance in the subnet.
 
 1. Sign in to the [Oracle Cloud Console](https://cloud.oracle.com/).
-2. Open the menu ☰ → **Networking** → **Virtual cloud networks**.
+2. Open the menu â˜° â†’ **Networking** â†’ **Virtual cloud networks**.
 3. Make sure the correct **compartment** is selected, then click the VCN your instance uses.
-4. Go to **Security Lists** (in the newer console it is under the **Security** tab) and open the list attached to your instance's subnet, usually **Default Security List for vcn-…**.
+4. Go to **Security Lists** (in the newer console it is under the **Security** tab) and open the list attached to your instance's subnet, usually **Default Security List for vcn-â€¦**.
 5. Click **Add Ingress Rules** and fill in:
 
 | Field | Value |
 | --- | --- |
-| Stateless | ☐ leave **unchecked** |
+| Stateless | â˜ leave **unchecked** |
 | Source Type | `CIDR` |
 | Source CIDR | `0.0.0.0/0` |
 | IP Protocol | `TCP` |
@@ -69,7 +69,7 @@ This is the cloud-level firewall. It applies to every instance in the subnet.
 6. Click **+ Another Ingress Rule** and add the same rule with Destination Port Range `443` and Description `HTTPS`.
 7. Click **Add Ingress Rules** to save.
 
-> **Not sure which subnet?** Open **Compute → Instances → your instance**. The **Primary VNIC** section shows the subnet. Click it to see its Security Lists.
+> **Not sure which subnet?** Open **Compute â†’ Instances â†’ your instance**. The **Primary VNIC** section shows the subnet. Click it to see its Security Lists.
 
 > **Using Network Security Groups (NSG)?** If your instance's VNIC is attached to an NSG, you can add the same two rules there instead. Traffic is allowed if **either** the Security List **or** the NSG allows it.
 
@@ -188,7 +188,7 @@ Test-NetConnection <your-instance-public-ip> -Port 80
 Test-NetConnection <your-instance-public-ip> -Port 443
 ```
 
-Success looks like `Connection to … 80 port [tcp/http] succeeded!`, `TcpTestSucceeded : True`, or an `HTTP/1.1 200 OK` header.
+Success looks like `Connection to â€¦ 80 port [tcp/http] succeeded!`, `TcpTestSucceeded : True`, or an `HTTP/1.1 200 OK` header.
 
 ## Troubleshooting
 

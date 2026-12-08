@@ -3,8 +3,8 @@ author: "Marcin M"
 title: "Deploy a Hugo Site to AWS S3 with One Command"
 date: 2022-03-10T20:50:29Z
 lastmod: 2026-12-08T10:00:00+01:00
-description: "How this blog ships: a short, practical guide to Hugo's built-in deploy feature — the config.yml target, cache-control matchers, and the hugo && hugo deploy workflow to push a static site to AWS S3 (and invalidate CloudFront)."
-summary: "Hugo has deployment built in. Point a target at your S3 bucket, add matchers for cache-control and gzip, and ship the whole site with hugo && hugo deploy — the exact setup this blog uses."
+description: "How this blog ships: a short, practical guide to Hugo's built-in deploy feature â€” the config.yml target, cache-control matchers, and the hugo && hugo deploy workflow to push a static site to AWS S3 (and invalidate CloudFront)."
+summary: "Hugo has deployment built in. Point a target at your S3 bucket, add matchers for cache-control and gzip, and ship the whole site with hugo && hugo deploy â€” the exact setup this blog uses."
 aliases: []
 draft: false
 categories: ["Hugo", "AWS"]
@@ -20,7 +20,7 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Deploy.md"
 ---
 
-This is how this very blog gets published. Hugo has a **`deploy`** command built in, so once it's configured you build and ship the whole static site to **AWS S3** with a single line — no separate sync script, no CI needed for a simple setup.
+This is how this very blog gets published. Hugo has a **`deploy`** command built in, so once it's configured you build and ship the whole static site to **AWS S3** with a single line â€” no separate sync script, no CI needed for a simple setup.
 
 ## 1. Configure the deployment target
 
@@ -44,7 +44,7 @@ deployment:
       gzip: true
 ```
 
-> The long `max-age` on static assets is safe because Hugo fingerprints their filenames — a changed file gets a new name, so a stale cache is never served.
+> The long `max-age` on static assets is safe because Hugo fingerprints their filenames â€” a changed file gets a new name, so a stale cache is never served.
 
 Your AWS credentials come from the usual places (`~/.aws/credentials`, `AWS_PROFILE`, or env vars), and the IAM user needs `s3:PutObject` / `s3:DeleteObject` on the bucket (plus `cloudfront:CreateInvalidation` if you set the distribution ID).
 
@@ -72,7 +72,7 @@ hugo && hugo deploy
 
 ## Summary
 
-- Hugo deploys natively — add a `deployment` target for your S3 bucket in the site config.
+- Hugo deploys natively â€” add a `deployment` target for your S3 bucket in the site config.
 - Use **matchers** to cache fingerprinted assets aggressively and keep HTML revalidating.
 - Set `cloudFrontDistributionID` so each deploy invalidates the CDN automatically.
 - Ship with `hugo && hugo deploy`. Simple.

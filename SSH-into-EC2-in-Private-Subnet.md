@@ -24,9 +24,9 @@ A good VPC keeps your real workloads in **private subnets**: databases, app serv
 
 This guide shows three, from the one I reach for most to the one that needs no bastion at all:
 
-1. **[ProxyJump](#1-proxyjump-the-clean-modern-way)** — one `ssh -J` command through a bastion. The simplest safe option.
-2. **[SSH agent forwarding](#2-ssh-agent-forwarding-the-classic-way)** — the classic method, with a caveat worth knowing.
-3. **[SSM Session Manager](#3-no-bastion-at-all-ssm-session-manager)** — no bastion, no open SSH port, no key on the instance.
+1. **[ProxyJump](#1-proxyjump-the-clean-modern-way)** â€” one `ssh -J` command through a bastion. The simplest safe option.
+2. **[SSH agent forwarding](#2-ssh-agent-forwarding-the-classic-way)** â€” the classic method, with a caveat worth knowing.
+3. **[SSM Session Manager](#3-no-bastion-at-all-ssm-session-manager)** â€” no bastion, no open SSH port, no key on the instance.
 
 ![Diagram: your laptop connects by SSH to a bastion host in the public subnet, which forwards the connection to an app instance in the private subnet; the private key stays only on the laptop](https://marcinmitruk.link/img/SSH-into-EC2-in-Private-Subnet/bastion-diagram.png)
 
@@ -37,7 +37,7 @@ The classic pattern is a **bastion host** (also called a jump host): a small, ha
 You need:
 
 - A **bastion** in a public subnet, with a public IP and an Elastic IP if you want it to survive a stop/start.
-- One or more **private instances** in a private subnet, launched with the **same key pair** (or a key you can reach — more on that below).
+- One or more **private instances** in a private subnet, launched with the **same key pair** (or a key you can reach â€” more on that below).
 - Security groups wired like this:
 
 | Security group | Inbound rule |
@@ -91,7 +91,7 @@ scp ./build.tar.gz app:/tmp/
 
 ## 2. SSH agent forwarding: the classic way
 
-Agent forwarding was the standard approach for years. Your local **ssh-agent** holds the key, and the `-A` flag lets the bastion "reach back" through your connection to authenticate onward — so, like ProxyJump, the key file itself never lands on the bastion.
+Agent forwarding was the standard approach for years. Your local **ssh-agent** holds the key, and the `-A` flag lets the bastion "reach back" through your connection to authenticate onward â€” so, like ProxyJump, the key file itself never lands on the bastion.
 
 Add the key to your agent:
 
@@ -114,18 +114,18 @@ ssh -A ec2-user@<bastion-public-ip>
 ssh ec2-user@10.0.2.31
 ```
 
-> **The caveat:** while you're connected with `-A`, anyone with **root on the bastion** can use your forwarded agent to authenticate as you to other machines. On a bastion only you control that's a small risk; on a shared one it isn't. This is exactly why **ProxyJump is now preferred** — it gives you the same "no key on the bastion" benefit without exposing your agent. Reach for `-A` only when you specifically need the agent on the far side.
+> **The caveat:** while you're connected with `-A`, anyone with **root on the bastion** can use your forwarded agent to authenticate as you to other machines. On a bastion only you control that's a small risk; on a shared one it isn't. This is exactly why **ProxyJump is now preferred** â€” it gives you the same "no key on the bastion" benefit without exposing your agent. Reach for `-A` only when you specifically need the agent on the far side.
 
 ### Windows: PuTTY and Pageant
 
 On Windows you have two easy options:
 
 - **Just use OpenSSH.** Windows 10/11 ship with it, so the `ssh -J` and `~/.ssh/config` approach above works in PowerShell exactly as on Linux. This is the simplest path.
-- **PuTTY.** If you prefer PuTTY, convert your `.pem` to `.ppk` with **PuTTYgen** (*Conversions → Import key*, then *Save private key*), load the `.ppk` into **Pageant**, and in the PuTTY session tick **Connection → SSH → Auth → Allow agent forwarding**, leaving the key field empty. Then connect to the bastion and `ssh` onward.
+- **PuTTY.** If you prefer PuTTY, convert your `.pem` to `.ppk` with **PuTTYgen** (*Conversions â†’ Import key*, then *Save private key*), load the `.ppk` into **Pageant**, and in the PuTTY session tick **Connection â†’ SSH â†’ Auth â†’ Allow agent forwarding**, leaving the key field empty. Then connect to the bastion and `ssh` onward.
 
 ## 3. No bastion at all: SSM Session Manager
 
-The newest and arguably best option removes the bastion entirely. **AWS Systems Manager Session Manager** opens a shell to an instance through the AWS API — no public IP, no inbound SSH port, no key pair to manage, and every session is logged in CloudTrail.
+The newest and arguably best option removes the bastion entirely. **AWS Systems Manager Session Manager** opens a shell to an instance through the AWS API â€” no public IP, no inbound SSH port, no key pair to manage, and every session is logged in CloudTrail.
 
 It works on a private instance if:
 
@@ -172,6 +172,6 @@ ssh ec2-user@i-0abc123def4567890
 ## Summary
 
 - Keep real workloads in **private subnets** with no public IP.
-- For plain SSH, put a **hardened bastion** in a public subnet and reach past it with **`ssh -J`** — your key stays on your laptop.
+- For plain SSH, put a **hardened bastion** in a public subnet and reach past it with **`ssh -J`** â€” your key stays on your laptop.
 - **Agent forwarding** does the same job but can expose your agent on the bastion; prefer ProxyJump.
 - For the cleanest setup with no exposed port, use **SSM Session Manager** and skip the bastion altogether.

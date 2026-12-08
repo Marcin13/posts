@@ -22,8 +22,8 @@ editPost:
 
 NGINX is the web server and reverse proxy I reach for most: fast, light, and happy to sit in front of anything. On Debian and Ubuntu there are two sensible ways to install it, and it's worth knowing which one you want **before** you start.
 
-- **[The distro package](#option-a-the-distro-package-quickest)** — `apt install nginx`. One line, well integrated, slightly older version. Perfect for most setups.
-- **[The official nginx.org repo](#option-b-the-official-nginx-repo-newest-stable)** — a few more steps, but you get the newest stable release straight from NGINX, with a proper signed keyring.
+- **[The distro package](#option-a-the-distro-package-quickest)** â€” `apt install nginx`. One line, well integrated, slightly older version. Perfect for most setups.
+- **[The official nginx.org repo](#option-b-the-official-nginx-repo-newest-stable)** â€” a few more steps, but you get the newest stable release straight from NGINX, with a proper signed keyring.
 
 Pick one. You don't need both.
 
@@ -133,7 +133,7 @@ You want to see `HTTP/1.1 200 OK` and a `Server: nginx` header. From another mac
 | Command | What it does |
 | --- | --- |
 | `nginx -t` | **Test the config** for syntax errors. Run this before every reload |
-| `nginx -T` | Test **and** print the full resolved config — great for support and debugging |
+| `nginx -T` | Test **and** print the full resolved config â€” great for support and debugging |
 | `nginx -v` / `nginx -V` | Version; `-V` also shows build options and compiled-in modules |
 | `nginx -s reload` | Reload config with **zero downtime** (finishes in-flight requests) |
 | `nginx -s quit` | Graceful stop (lets current requests finish) |
@@ -161,6 +161,6 @@ Test first, reload only if the test passes. That one habit will save you from ta
 ## Summary
 
 - For most setups, **`apt install nginx`** is all you need.
-- For the newest stable release, add the **official nginx.org repo with a `signed-by` keyring** — never the deprecated `apt-key`.
+- For the newest stable release, add the **official nginx.org repo with a `signed-by` keyring** â€” never the deprecated `apt-key`.
 - Always use **`&&`** between `apt update` and `apt upgrade`.
 - Make `sudo nginx -t && sudo systemctl reload nginx` your reflex for every change.

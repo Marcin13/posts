@@ -30,8 +30,8 @@ This is the walkthrough I wish I'd had: a reusable golden template, `kubeadm`, a
 
 - Proxmox VE up and running.
 - An **Ubuntu Server 22.04** cloud image or ISO to build one golden VM from.
-- Plan for **one control-plane node** (2 vCPU / 2 GB RAM minimum) and **one or more workers** (1 vCPU / 1–2 GB each). More is better once you start deploying things.
-- Each VM should keep a **stable IP** — a DHCP reservation on your router is easiest; a static Netplan config also works.
+- Plan for **one control-plane node** (2 vCPU / 2 GB RAM minimum) and **one or more workers** (1 vCPU / 1â€“2 GB each). More is better once you start deploying things.
+- Each VM should keep a **stable IP** â€” a DHCP reservation on your router is easiest; a static Netplan config also works.
 
 Here's the shape of what we're building:
 
@@ -41,7 +41,7 @@ Here's the shape of what we're building:
 
 The smart move on Proxmox is to prepare **one** VM with everything Kubernetes needs, turn it into a **template**, and clone your control plane and workers from it. You do the fiddly setup once. The clone-time cleanup (new machine-id, new hostname) is what stops every node from colliding on the network.
 
-## Step 1 — Prepare the base VM
+## Step 1 â€” Prepare the base VM
 
 Create an Ubuntu Server 22.04 VM and run this **on that single VM**. It installs containerd, points it at the systemd cgroup driver (what `kubelet` expects), disables swap, and loads the kernel modules the pod network needs.
 
@@ -49,7 +49,7 @@ Create an Ubuntu Server 22.04 VM and run this **on that single VM**. It installs
 #!/bin/bash
 set -euo pipefail
 
-# Update the system. Note the && — never a single & here:
+# Update the system. Note the && â€” never a single & here:
 # a single & backgrounds 'apt update' and runs upgrade against a stale list.
 sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y
 
@@ -84,11 +84,11 @@ sudo swapoff -a
 sudo sed -i '/\sswap\s/s/^/#/' /etc/fstab
 ```
 
-The original version of this guide used `overlay` without loading it and relied on editing `/etc/sysctl.conf` by hand — the block above is the version that actually works end to end.
+The original version of this guide used `overlay` without loading it and relied on editing `/etc/sysctl.conf` by hand â€” the block above is the version that actually works end to end.
 
-## Step 2 — Install the Kubernetes packages (the current way)
+## Step 2 â€” Install the Kubernetes packages (the current way)
 
-Still on the base VM. This uses the **`pkgs.k8s.io`** community repo with a proper `signed-by` keyring. Pick the minor version you want (`v1.30` here) — the repo is split per minor version now.
+Still on the base VM. This uses the **`pkgs.k8s.io`** community repo with a proper `signed-by` keyring. Pick the minor version you want (`v1.30` here) â€” the repo is split per minor version now.
 
 ```bash
 #!/bin/bash
@@ -115,13 +115,13 @@ sudo apt-mark hold kubelet kubeadm kubectl
 
 > If `/etc/apt/keyrings` doesn't exist on your release, create it first with `sudo mkdir -p -m 755 /etc/apt/keyrings`.
 
-## Step 3 — Clean up, then turn the VM into a template
+## Step 3 â€” Clean up, then turn the VM into a template
 
 Before cloning, wipe the identity so every clone is unique. **Run this on the base VM**; it shuts the VM down at the end.
 
 ```bash
 #!/bin/bash
-# Pre-clone cleanup — run ON the base VM
+# Pre-clone cleanup â€” run ON the base VM
 sudo apt clean
 sudo apt -y autoremove
 
@@ -136,7 +136,7 @@ cat /dev/null > ~/.bash_history && history -c
 sudo shutdown -h now
 ```
 
-Then, **on the Proxmox host**, you can optionally sanitize the disk image with `virt-sysprep` (from the `libguestfs-tools` package). Watch the line continuations — every line except the last needs a trailing `\`, which the original guide was missing:
+Then, **on the Proxmox host**, you can optionally sanitize the disk image with `virt-sysprep` (from the `libguestfs-tools` package). Watch the line continuations â€” every line except the last needs a trailing `\`, which the original guide was missing:
 
 ```bash
 # On the Proxmox host. Replace 9004 with your template VM's ID / disk.
@@ -146,11 +146,11 @@ virt-sysprep -a /dev/pve/vm-9004-disk-0 \
   --run-command 'hostnamectl set-hostname localhost'
 ```
 
-Now in the Proxmox UI: right-click the VM → **Convert to template**. From here, **Clone** (full clone) once for the control plane and once per worker. Give each clone a distinct hostname (`k8s-master`, `k8s-node-1`, …) and confirm each has its own IP before continuing.
+Now in the Proxmox UI: right-click the VM â†’ **Convert to template**. From here, **Clone** (full clone) once for the control plane and once per worker. Give each clone a distinct hostname (`k8s-master`, `k8s-node-1`, â€¦) and confirm each has its own IP before continuing.
 
-## Step 4 — Initialize the control plane (control node only)
+## Step 4 â€” Initialize the control plane (control node only)
 
-On the control-plane clone, set `--control-plane-endpoint` to **its own IP** and a pod CIDR that matches your network plugin. `10.244.0.0/16` is Flannel's default — keep it.
+On the control-plane clone, set `--control-plane-endpoint` to **its own IP** and a pod CIDR that matches your network plugin. `10.244.0.0/16` is Flannel's default â€” keep it.
 
 ```bash
 sudo kubeadm init \
@@ -167,7 +167,7 @@ sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
 sudo chown $(id -u):$(id -g) $HOME/.kube/config
 ```
 
-`kubeadm` also prints a **`kubeadm join …` command** containing a token and CA hash. **Copy it** — you'll run it on each worker next.
+`kubeadm` also prints a **`kubeadm join â€¦` command** containing a token and CA hash. **Copy it** â€” you'll run it on each worker next.
 
 ### Install the pod network (control node only)
 
@@ -177,7 +177,7 @@ Nodes stay `NotReady` until a CNI is installed. Flannel is the simplest:
 kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
 ```
 
-## Step 5 — Join the workers
+## Step 5 â€” Join the workers
 
 On **each worker clone**, run the join command `kubeadm init` gave you (with `sudo`):
 
@@ -192,7 +192,7 @@ Lost the command, or the token expired (they last 24h)? Generate a fresh one on 
 kubeadm token create --print-join-command
 ```
 
-## Step 6 — Verify
+## Step 6 â€” Verify
 
 Back on the control plane, watch the nodes come up. It can take a couple of minutes for each to report `Ready`:
 
@@ -218,7 +218,7 @@ kubectl get pods -o wide   # pods should land across your workers
 
 ## Tearing it down / starting over
 
-Made a mess? You don't need to rebuild the VMs — reset them. On any node:
+Made a mess? You don't need to rebuild the VMs â€” reset them. On any node:
 
 ```bash
 sudo kubeadm reset -f
@@ -231,10 +231,10 @@ Because every node was cloned from the golden template, re-running `kubeadm init
 ## Why this beats the cloud for learning
 
 - **Free to break.** Trash the cluster, `kubeadm reset`, rebuild. No bill.
-- **Real nodes.** You see containerd, kubelet, the join handshake and CNI — the things managed services hide.
+- **Real nodes.** You see containerd, kubelet, the join handshake and CNI â€” the things managed services hide.
 - **Snapshots.** Proxmox lets you snapshot a node before a risky change and roll back instantly.
 
-Once this is solid, the natural next steps are MetalLB for real `LoadBalancer` services, an ingress controller, and persistent storage. But a healthy `kubectl get nodes` is the milestone — everything else builds on it.
+Once this is solid, the natural next steps are MetalLB for real `LoadBalancer` services, an ingress controller, and persistent storage. But a healthy `kubectl get nodes` is the milestone â€” everything else builds on it.
 
 ## Useful links
 

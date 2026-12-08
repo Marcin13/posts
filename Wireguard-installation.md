@@ -132,7 +132,7 @@ Adding or removing a client applies straight away. Devices that are already conn
 
 ### 3. Connect a client
 
-- **Android / iOS:** open the WireGuard app → **+** → **Scan from QR code**, and scan the code in your terminal.
+- **Android / iOS:** open the WireGuard app â†’ **+** â†’ **Scan from QR code**, and scan the code in your terminal.
 - **Windows / macOS:** copy the config to your computer and use **Import tunnel(s) from file**:
 
   ```bash

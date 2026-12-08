@@ -20,21 +20,21 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Install-Docker-Desktop-on-Kali-Linux.md"
 ---
 
-Kali is Debian-based, so Docker installs cleanly — but there are two traps worth knowing before you start, and most guides walk straight into both.
+Kali is Debian-based, so Docker installs cleanly â€” but there are two traps worth knowing before you start, and most guides walk straight into both.
 
 **Trap 1: Engine vs Desktop.** They're different things. **Docker Engine** is the daemon and CLI you actually use to run containers. **Docker Desktop** is a GUI that runs the engine inside its own Linux VM. You almost certainly want the **Engine**; install Desktop only if you specifically want the GUI. This guide does Engine first (the important part), then Desktop as an optional extra.
 
-**Trap 2: the codename.** Kali reports its release as `kali-rolling`, but Docker's repo has no `kali-rolling` suite — it's built for Debian codenames like `bookworm`. So we pin the Debian codename Kali currently tracks rather than letting the repo auto-detect. More on that below.
+**Trap 2: the codename.** Kali reports its release as `kali-rolling`, but Docker's repo has no `kali-rolling` suite â€” it's built for Debian codenames like `bookworm`. So we pin the Debian codename Kali currently tracks rather than letting the repo auto-detect. More on that below.
 
 ## Prerequisites
 
-Check Docker's [system requirements](https://docs.docker.com/desktop/install/linux-install/#system-requirements) first — Docker Desktop in particular needs KVM virtualization support.
+Check Docker's [system requirements](https://docs.docker.com/desktop/install/linux-install/#system-requirements) first â€” Docker Desktop in particular needs KVM virtualization support.
 
-## Part 1 — Install Docker Engine
+## Part 1 â€” Install Docker Engine
 
 ### 1. Add Docker's signing key (modern keyring)
 
-Older guides pipe the key into `/etc/apt/trusted.gpg.d/`, which trusts it for your *whole* system — bad practice and now discouraged. The correct way is a dedicated keyring referenced with `signed-by`:
+Older guides pipe the key into `/etc/apt/trusted.gpg.d/`, which trusts it for your *whole* system â€” bad practice and now discouraged. The correct way is a dedicated keyring referenced with `signed-by`:
 
 ```bash
 sudo apt update
@@ -47,7 +47,7 @@ sudo chmod a+r /etc/apt/keyrings/docker.asc
 
 ### 2. Add the repository (with the right codename)
 
-This is the Kali-specific bit. Set `CODENAME` to the Debian release Kali is based on — **`bookworm`** at the time of writing. Check [Docker's Debian install page](https://docs.docker.com/engine/install/debian/) for the current supported codenames if `bookworm` has moved on:
+This is the Kali-specific bit. Set `CODENAME` to the Debian release Kali is based on â€” **`bookworm`** at the time of writing. Check [Docker's Debian install page](https://docs.docker.com/engine/install/debian/) for the current supported codenames if `bookworm` has moved on:
 
 ```bash
 CODENAME=bookworm
@@ -77,13 +77,13 @@ Log out and back in (or run `newgrp docker`) so the group change takes effect, t
 docker run --rm hello-world
 ```
 
-`Hello from Docker!` means the Engine is working. For most people, **you're done here** — you have Docker.
+`Hello from Docker!` means the Engine is working. For most people, **you're done here** â€” you have Docker.
 
-## Part 2 — Docker Desktop (optional)
+## Part 2 â€” Docker Desktop (optional)
 
 Only continue if you want the GUI. Docker Desktop for Linux is a `.deb` you install on top of the engine.
 
-> **Version note:** Docker Desktop releases move quickly and some builds have had rough edges on Kali specifically. Grab the current `.deb` from the [official download page](https://docs.docker.com/desktop/setup/install/linux/debian/) rather than hardcoding an old version — Docker's own page always links the latest supported build.
+> **Version note:** Docker Desktop releases move quickly and some builds have had rough edges on Kali specifically. Grab the current `.deb` from the [official download page](https://docs.docker.com/desktop/setup/install/linux/debian/) rather than hardcoding an old version â€” Docker's own page always links the latest supported build.
 
 Download the current package from that page, then install it (replace the filename with what you downloaded):
 
@@ -114,7 +114,7 @@ docker context use desktop-linux    # the Desktop VM
 
 ## Summary
 
-- Install the **Engine** with Docker's official Debian repo and a **`signed-by` keyring** — not `trusted.gpg.d`.
+- Install the **Engine** with Docker's official Debian repo and a **`signed-by` keyring** â€” not `trusted.gpg.d`.
 - On Kali, pin the Debian **codename** (`bookworm`) because `kali-rolling` isn't a Docker suite.
 - Add yourself to the `docker` group so you don't need `sudo`.
-- **Docker Desktop is optional** — a GUI layer on top. Most workflows only need the Engine.
+- **Docker Desktop is optional** â€” a GUI layer on top. Most workflows only need the Engine.

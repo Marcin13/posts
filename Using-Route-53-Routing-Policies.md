@@ -3,7 +3,7 @@ author: "Marcin M"
 title: "AWS Route 53 Routing Policies, with a Latency Example"
 date: 2022-07-30T17:55:02+01:00
 lastmod: 2026-12-07T10:00:00+01:00
-description: "What each Route 53 routing policy does — simple, weighted, latency, failover, geolocation — and a hands-on latency-based example that sends every visitor to the closest of two AWS regions."
+description: "What each Route 53 routing policy does â€” simple, weighted, latency, failover, geolocation â€” and a hands-on latency-based example that sends every visitor to the closest of two AWS regions."
 summary: "A tour of Route 53 routing policies (simple, weighted, latency, failover, geolocation) plus a hands-on latency-based setup that routes each visitor to the nearest of two regions, with health checks."
 aliases: ["AWS", "DNS"]
 draft: false
@@ -26,7 +26,7 @@ This guide tours the policies, then walks through a **latency-based** setup that
 
 ## The routing policies at a glance
 
-| Policy | What it does | Reach for it when… |
+| Policy | What it does | Reach for it whenâ€¦ |
 | --- | --- | --- |
 | **Simple** | One record, one (set of) value(s). Plain DNS. | You have a single endpoint |
 | **Weighted** | Splits traffic by percentages you set | A/B tests, canary releases, gradual migrations |
@@ -67,9 +67,9 @@ echo "<center><h1>Served from region: ${REGION}</h1></center>" \
 
 ### 2. You need a hosted zone (a domain)
 
-Latency records resolve a real DNS name, so you need a registered domain with a **hosted zone** in Route 53. If you don't have one, [register a domain in Route 53](/posts/register-domain-with-route-53/) first — it creates the hosted zone for you automatically.
+Latency records resolve a real DNS name, so you need a registered domain with a **hosted zone** in Route 53. If you don't have one, [register a domain in Route 53](/posts/register-domain-with-route-53/) first â€” it creates the hosted zone for you automatically.
 
-### 3. Create two latency records — same name
+### 3. Create two latency records â€” same name
 
 In your hosted zone, **Create record**, twice, both with the name `app` and type **A**:
 
@@ -109,11 +109,11 @@ dig app.example.com +short
 curl app.example.com
 ```
 
-The European client should land on the Paris server, the US client on Virginia — each page prints the region that served it. You can also watch it resolve from locations worldwide with an online "global DNS" checker.
+The European client should land on the Paris server, the US client on Virginia â€” each page prints the region that served it. You can also watch it resolve from locations worldwide with an online "global DNS" checker.
 
 ### 5. Add health checks (recommended)
 
-Attach a Route 53 **health check** to each record (an HTTP check against port 80). If the Paris server fails its check, Route 53 stops handing out its IP and sends *everyone* to Virginia until it recovers — latency routing with an automatic failover safety net.
+Attach a Route 53 **health check** to each record (an HTTP check against port 80). If the Paris server fails its check, Route 53 stops handing out its IP and sends *everyone* to Virginia until it recovers â€” latency routing with an automatic failover safety net.
 
 ## Clean up
 
@@ -122,7 +122,7 @@ DNS records and running instances both cost money (and the records keep resolvin
 ## Summary
 
 - Route 53 **routing policies** turn one DNS name into a traffic-steering tool.
-- **Latency** routing sends each visitor to the lowest-latency region — great for multi-region apps.
+- **Latency** routing sends each visitor to the lowest-latency region â€” great for multi-region apps.
 - Create **one record per region, same name**, each tagged with its region.
 - Add **health checks** so an unhealthy region drops out automatically.
 - Tidy up records, instances and health checks afterwards to avoid charges.

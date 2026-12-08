@@ -20,9 +20,9 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Generate-an-ssh-key-for-Ansible.md"
 ---
 
-Ansible has no agent. It manages servers by simply **connecting to them over SSH** and running tasks. So before you install Ansible or write a single playbook, you need **key-based SSH access** from your control node to every machine you want to manage. This is step one of the series — next come [installing Ansible](/posts/ansible-setup/) and [your first playbook](/posts/ansible/).
+Ansible has no agent. It manages servers by simply **connecting to them over SSH** and running tasks. So before you install Ansible or write a single playbook, you need **key-based SSH access** from your control node to every machine you want to manage. This is step one of the series â€” next come [installing Ansible](/posts/ansible-setup/) and [your first playbook](/posts/ansible/).
 
-I keep a **dedicated key** just for Ansible rather than reusing my personal one — it's easy to rotate or revoke without touching anything else.
+I keep a **dedicated key** just for Ansible rather than reusing my personal one â€” it's easy to rotate or revoke without touching anything else.
 
 ## 1. Generate the key
 
@@ -32,15 +32,15 @@ Use **ed25519** (modern, short, fast) and give it a clear comment and filename:
 ssh-keygen -t ed25519 -C "ansible" -f ~/.ssh/ansible
 ```
 
-- `-t ed25519` — the key type to prefer today (over older RSA).
-- `-C "ansible"` — a comment so you recognise it later.
-- `-f ~/.ssh/ansible` — the output path, so it doesn't clobber your default `id_ed25519`.
+- `-t ed25519` â€” the key type to prefer today (over older RSA).
+- `-C "ansible"` â€” a comment so you recognise it later.
+- `-f ~/.ssh/ansible` â€” the output path, so it doesn't clobber your default `id_ed25519`.
 
-You'll be asked for an optional **passphrase**. Set one — `ssh-agent` (below) means you only type it once per session. This produces two files:
+You'll be asked for an optional **passphrase**. Set one â€” `ssh-agent` (below) means you only type it once per session. This produces two files:
 
 ```text
-~/.ssh/ansible       # private key — keep secret, never copy to servers
-~/.ssh/ansible.pub   # public key  — this is what goes on the servers
+~/.ssh/ansible       # private key â€” keep secret, never copy to servers
+~/.ssh/ansible.pub   # public key  â€” this is what goes on the servers
 ```
 
 ## 2. Copy the public key to each managed node
@@ -77,15 +77,15 @@ Make it a one-word habit by adding an alias to your `~/.bashrc` (or `~/.zshrc`):
 alias ssha='eval "$(ssh-agent)" && ssh-add ~/.ssh/ansible'
 ```
 
-> The original version of this had a typo — `&&b` — which breaks the command. It's `&&`, and quoting `"$(ssh-agent)"` keeps it robust.
+> The original version of this had a typo â€” `&&b` â€” which breaks the command. It's `&&`, and quoting `"$(ssh-agent)"` keeps it robust.
 
 With the agent loaded, Ansible connects to every node without a single password prompt.
 
 ## Summary
 
-- Ansible is **agentless** — it works over SSH, so key access comes first.
+- Ansible is **agentless** â€” it works over SSH, so key access comes first.
 - Generate a **dedicated ed25519 key** (`-f ~/.ssh/ansible`) so it's easy to rotate.
 - Push the **public** key with `ssh-copy-id`; the private key never leaves your control node.
 - Use **ssh-agent** to unlock the key once per session.
 
-Next: [install Ansible on your control node →](/posts/ansible-setup/)
+Next: [install Ansible on your control node â†’](/posts/ansible-setup/)

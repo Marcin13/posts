@@ -40,7 +40,7 @@ In short: it teaches you the same concepts, RAID, out-of-band management, virtua
 
 If you've only used desktops, **iDRAC** (Integrated Dell Remote Access Controller) is the thing that will spoil you. It's a little computer on the motherboard, with its own network port, that runs whether or not the main server is powered on. Through it you can:
 
-- Power the server on, off or reset it **remotely** — even when the OS is dead.
+- Power the server on, off or reset it **remotely** â€” even when the OS is dead.
 - Open a full **remote console** (KVM): see the BIOS and boot screens, not just an SSH session that only works once Linux is up.
 - Mount an ISO over the network as **virtual media** and install an OS on a headless box.
 - Watch temperatures, fan speeds, power draw and hardware health.
@@ -59,7 +59,7 @@ If you want to go further, the T610 is a great base for a real cluster. I used m
 
 It's old enterprise iron, so go in with eyes open:
 
-- **Power and heat.** Two Xeons and a server PSU idle around 120–150 W and climb from there. Running it 24/7 isn't free, and in an expensive-electricity region that cost can exceed what the server cost you.
+- **Power and heat.** Two Xeons and a server PSU idle around 120â€“150 W and climb from there. Running it 24/7 isn't free, and in an expensive-electricity region that cost can exceed what the server cost you.
 - **Noise.** It's quieter than a rack server, but it's still a server. Fine in a garage, utility room or basement; not something you want next to your desk.
 - **Size and weight.** It's a big, heavy 5U-equivalent tower. Make sure you have somewhere to put it.
 - **DDR3 era.** The platform tops out at DDR3-1333 and PCIe 2.0. Fast enough for a lab, but don't expect modern NVMe throughput without caveats.
@@ -72,14 +72,14 @@ For a **learning lab** none of these are dealbreakers. For anything where the po
 | Feature | Dell PowerEdge T610 |
 | --- | --- |
 | Form factor | Tower (5U rack-mountable) |
-| Processors | 1–2× Intel Xeon 5500 / 5600 series (quad- or six-core) |
+| Processors | 1â€“2Ã— Intel Xeon 5500 / 5600 series (quad- or six-core) |
 | Sockets | 2 |
 | Memory | Up to **192 GB** DDR3 ECC, 12 DIMM slots, up to 1333 MT/s |
-| Drive bays | 8× 2.5" or 8× 3.5" hot-swap |
+| Drive bays | 8Ã— 2.5" or 8Ã— 3.5" hot-swap |
 | RAID | PERC H200 / H700 (with battery-backed cache), plus HBA options |
 | Max internal storage | ~24 TB (era-dependent) |
 | Networking | Dual embedded Broadcom 5709c Gigabit, with 1/10 GbE add-in options |
-| Expansion | 5× PCIe 2.0 slots + 1 storage slot |
+| Expansion | 5Ã— PCIe 2.0 slots + 1 storage slot |
 | Remote management | **iDRAC6** (Enterprise card optional) |
 | Power | Dual hot-plug PSUs (570 W or 870 W) |
 | Video | Integrated Matrox G200, 8 MB |
@@ -88,6 +88,6 @@ For a **learning lab** none of these are dealbreakers. For anything where the po
 
 **Buy it if** you want a cheap, high-RAM, many-core box to learn virtualization, storage and real out-of-band management, and you have somewhere it can be a bit loud and warm.
 
-**Skip it if** low power draw, silence or a small footprint matter more than capacity and hands-on enterprise features — a modern mini PC or a newer-generation PowerEdge (T620/T630) will serve you better.
+**Skip it if** low power draw, silence or a small footprint matter more than capacity and hands-on enterprise features â€” a modern mini PC or a newer-generation PowerEdge (T620/T630) will serve you better.
 
 For me it hits the sweet spot: it cost almost nothing, it taught me a lot, and it quietly runs my entire lab.

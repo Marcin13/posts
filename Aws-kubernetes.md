@@ -3,7 +3,7 @@ author: "Marcin M"
 title: "Deploy PrestaShop on AWS EKS with NGINX Ingress and TLS"
 date: 2024-09-26T17:11:56+01:00
 lastmod: 2026-12-08T10:00:00+01:00
-description: "Deploy PrestaShop on an AWS EKS cluster the production way: Helm, the NGINX Ingress controller behind a single load balancer, and automatic HTTPS from cert-manager and Let's Encrypt — with the cost traps called out."
+description: "Deploy PrestaShop on an AWS EKS cluster the production way: Helm, the NGINX Ingress controller behind a single load balancer, and automatic HTTPS from cert-manager and Let's Encrypt â€” with the cost traps called out."
 summary: "Deploy PrestaShop on AWS EKS using Helm, NGINX Ingress behind one load balancer, and cert-manager + Let's Encrypt for automatic TLS. Includes the staging-first certificate tip and the per-service LoadBalancer cost trap."
 aliases: ["PrestaShop", "/posts/prestashop-with-nginx/"]
 draft: false
@@ -20,18 +20,18 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Aws-kubernetes.md"
 ---
 
-Running a shop like **PrestaShop** on **AWS EKS** is a great way to learn production Kubernetes: you get a real load balancer, real DNS, and real TLS. The pieces fit together like this — one load balancer, the NGINX Ingress controller routing to your apps, and cert-manager issuing certificates automatically:
+Running a shop like **PrestaShop** on **AWS EKS** is a great way to learn production Kubernetes: you get a real load balancer, real DNS, and real TLS. The pieces fit together like this â€” one load balancer, the NGINX Ingress controller routing to your apps, and cert-manager issuing certificates automatically:
 
 ![Diagram: a visitor hits one AWS load balancer, which forwards to the NGINX Ingress controller on EKS, which routes to the PrestaShop + MySQL pods; cert-manager supplies TLS](https://marcinmitruk.link/img/Aws-kubernetes/architecture.png)
 
-> **Cost warning first.** EKS, a load balancer and the EC2 nodes all bill by the hour. This is a *learning* / production-shaped setup, not a free one — tear it down when you're done (last section). And read the per-service load-balancer trap below; it's the classic way to accidentally run up a bill.
+> **Cost warning first.** EKS, a load balancer and the EC2 nodes all bill by the hour. This is a *learning* / production-shaped setup, not a free one â€” tear it down when you're done (last section). And read the per-service load-balancer trap below; it's the classic way to accidentally run up a bill.
 
 ## Prerequisites
 
 - An **EKS cluster** already created (via `eksctl`, Terraform or the console) and `kubectl` + `helm` + the `aws` CLI installed and configured.
 - A **domain** you control, so cert-manager can validate it for TLS.
 
-## Step 1 — Point kubectl at the cluster
+## Step 1 â€” Point kubectl at the cluster
 
 ```bash
 aws eks update-kubeconfig --region eu-central-1 --name my-eks
@@ -39,7 +39,7 @@ aws sts get-caller-identity   # confirm you're the expected IAM principal
 kubectl get nodes             # confirm the nodes are Ready
 ```
 
-## Step 2 — Install cert-manager (for automatic TLS)
+## Step 2 â€” Install cert-manager (for automatic TLS)
 
 cert-manager watches your Ingress resources and obtains/renews certificates automatically. Install it with Helm:
 
@@ -72,9 +72,9 @@ Something wrong? You can cleanly remove and retry:
 helm uninstall cert-manager --namespace cert-manager
 ```
 
-## Step 3 — Create ClusterIssuers (staging + production)
+## Step 3 â€” Create ClusterIssuers (staging + production)
 
-Create **two** issuers — always test against **staging** first, because Let's Encrypt **production has strict rate limits** and you'll get locked out if a misconfigured setup hammers it. `cluster-issuers.yaml`:
+Create **two** issuers â€” always test against **staging** first, because Let's Encrypt **production has strict rate limits** and you'll get locked out if a misconfigured setup hammers it. `cluster-issuers.yaml`:
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -113,7 +113,7 @@ kubectl apply -f cluster-issuers.yaml
 kubectl get clusterissuers   # both should report READY=True
 ```
 
-## Step 4 — Install the NGINX Ingress controller
+## Step 4 â€” Install the NGINX Ingress controller
 
 This is the single entry point. Installing it creates **one** AWS load balancer that all your apps share:
 
@@ -137,7 +137,7 @@ nginx-ingress-ingress-nginx-controller LoadBalancer   a1f8...eu-central-1.elb.am
 
 Create a DNS record for your domain (e.g. a `CNAME` for `shop.example.com`) pointing at that ELB hostname.
 
-## Step 5 — Deploy PrestaShop
+## Step 5 â€” Deploy PrestaShop
 
 Deploy PrestaShop and its MySQL database, then expose it through an Ingress that references your production issuer. A minimal Ingress:
 
@@ -180,7 +180,7 @@ This is the mistake that surprises people on AWS:
 
 | Service type | What happens on AWS | Use for |
 | --- | --- | --- |
-| **LoadBalancer** | AWS creates a **brand-new load balancer per Service** — bills add up fast | Rarely; one-off L4 exposure |
+| **LoadBalancer** | AWS creates a **brand-new load balancer per Service** â€” bills add up fast | Rarely; one-off L4 exposure |
 | **NodePort** | Opens a port on every node; you manage ports + security groups | Quick testing, not production |
 | **ClusterIP** | Internal only | Backends (like MySQL) |
 | **Ingress (NGINX)** | **One** load balancer; add hostnames/paths for many apps | **This.** Production web traffic |
@@ -198,12 +198,12 @@ helm uninstall cert-manager -n cert-manager
 # then delete the EKS cluster itself (eksctl/terraform/console)
 ```
 
-Deleting the NGINX ingress release is what releases the AWS load balancer — don't forget it.
+Deleting the NGINX ingress release is what releases the AWS load balancer â€” don't forget it.
 
 ## Summary
 
 - Point `kubectl` at EKS, then install **cert-manager** (with `crds.enabled=true`).
 - Create **staging + production** ClusterIssuers; test on staging to dodge Let's Encrypt rate limits.
-- Install **one NGINX Ingress** controller — it creates the single shared load balancer.
+- Install **one NGINX Ingress** controller â€” it creates the single shared load balancer.
 - Expose PrestaShop via an **Ingress** with `cluster-issuer` annotations for automatic TLS.
 - Avoid per-service `LoadBalancer` Services, and **tear everything down** (especially the ingress release) to stop billing.

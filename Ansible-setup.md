@@ -3,7 +3,7 @@ author: "Marcin M"
 title: "Install Ansible with Python 3 and pipx"
 date: 2022-09-24T07:04:49+01:00
 lastmod: 2026-12-08T10:00:00+01:00
-description: "Install Ansible cleanly on your control node using Python 3 and pipx — an isolated install that won't fight your system packages. With the older pip method and how to verify the install."
+description: "Install Ansible cleanly on your control node using Python 3 and pipx â€” an isolated install that won't fight your system packages. With the older pip method and how to verify the install."
 summary: "Install Ansible on your control node the clean way with pipx (isolated from system Python), verify it, and know when the older pip --user method still applies. Step two of the Ansible series."
 aliases: ["Ansible", "setup"]
 draft: false
@@ -20,7 +20,7 @@ editPost:
   URL: "https://github.com/Marcin13/posts/blob/master/Ansible-setup.md"
 ---
 
-Ansible only needs to be installed in **one place**: the **control node** — your laptop or a jump box. The managed servers need nothing but SSH and Python, which they already have. (If you haven't set up SSH access yet, start with [generating an SSH key for Ansible](/posts/generate-an-ssh-key-for-ansible/).)
+Ansible only needs to be installed in **one place**: the **control node** â€” your laptop or a jump box. The managed servers need nothing but SSH and Python, which they already have. (If you haven't set up SSH access yet, start with [generating an SSH key for Ansible](/posts/generate-an-ssh-key-for-ansible/).)
 
 Ansible is a Python package, and the cleanest way to install a Python *application* today is **pipx**, which puts it in its own isolated virtual environment so it never collides with system packages.
 
@@ -64,7 +64,7 @@ ansible [core 2.17.x]
   python version = 3.12.x
 ```
 
-> **Why pipx and not `sudo pip install`?** Modern distributions ship an "externally managed" Python and will refuse (or warn about) `pip install` into the system environment — it can break OS tools that depend on specific Python packages. pipx sidesteps all of that with a dedicated venv per app.
+> **Why pipx and not `sudo pip install`?** Modern distributions ship an "externally managed" Python and will refuse (or warn about) `pip install` into the system environment â€” it can break OS tools that depend on specific Python packages. pipx sidesteps all of that with a dedicated venv per app.
 
 ## The older pip method
 
@@ -75,7 +75,7 @@ python3 -m pip install --upgrade --user pip
 python3 -m pip install --user ansible
 ```
 
-On a current Debian/Ubuntu this may need `--break-system-packages`, which is exactly the mess pipx avoids — so prefer pipx.
+On a current Debian/Ubuntu this may need `--break-system-packages`, which is exactly the mess pipx avoids â€” so prefer pipx.
 
 ## Upgrading and removing
 
@@ -89,7 +89,7 @@ pipx uninstall ansible
 ## Summary
 
 - Install Ansible only on the **control node**; managed hosts need nothing.
-- Prefer **pipx** — an isolated install that won't fight system Python.
+- Prefer **pipx** â€” an isolated install that won't fight system Python.
 - Verify with `ansible --version`.
 
-Next: [inventory, ad-hoc commands and your first playbook →](/posts/ansible/)
+Next: [inventory, ad-hoc commands and your first playbook â†’](/posts/ansible/)

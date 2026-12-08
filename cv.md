@@ -20,7 +20,7 @@
 
 ## CERTIFICATIONS
 
-- **AWS Certified Solutions Architect – Associate**
+- **AWS Certified Solutions Architect â€“ Associate**
   - [Certificate Verification](https://www.aws.amazon.com/verification) (Validation Number: C5ZXY1TCQMQQQE5P)
   
 - **AWS Cloud Practitioner**
@@ -93,7 +93,7 @@ Deployment and management of Kubernetes clusters on various infrastructures.
 
 I hold notable certifications in AWS, including:
 
-- **AWS Certified Solutions Architect – Associate**
+- **AWS Certified Solutions Architect â€“ Associate**
   - [Certificate Verification](https://www.credly.com/badges) (Validation Number: C5ZXY1TCQMQQQE5P)
 
   As a Solutions Architect, I have demonstrated expertise in architecting and implementing robust AWS solutions. This certification validates my comprehensive knowledge of various AWS services, including IAM, EC2, VPC, and RDS.
